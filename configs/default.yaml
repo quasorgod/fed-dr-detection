@@ -37,7 +37,8 @@ heterogeneity:           # Section 2 scope freeze: per-node feature skew
 model:                   # Section 4.5
   name: mobilevit_s
   pretrained: true
-  max_groups: 32         # BatchNorm -> GroupNorm (required by DP-SGD)
+  norm: groupnorm        # groupnorm | frozen_bn (keep pretrained BN in eval mode; also DP-safe) — TO DISCUSS
+  max_groups: 32         # only for norm=groupnorm
   trainable: all         # NOT IN REPORT knob. all = report. head | final | last_stage | last_two_stages
 
 train:                   # FR2 / Section 4.5

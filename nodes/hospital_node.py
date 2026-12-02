@@ -12,7 +12,7 @@ from opacus.data_loader import DPDataLoader
 from torch.utils.data import DataLoader
 
 from common.data import ArrayDataset, build_transforms
-from common.model import build_model, trainable_params
+from common.model import build_model, train_mode, trainable_params
 from common.utils import autocast, make_scaler
 from nodes.privacy import AdaptivePrivacyConfig, GradientPrivacyManager
 from orchestrator.messages import GlobalModelUpdate, LogitUpdate, WeightUpdate
@@ -56,7 +56,7 @@ class HospitalNode:
     # ------------------------------------------------------------------ FR2
     def local_train(self, sigma: float | None) -> dict:
         cfg = self.cfg
-        self.model.train()
+        train_mode(self.model)
         opt = torch.optim.AdamW(trainable_params(self.model), lr=cfg.train.lr,
                                 weight_decay=cfg.train.weight_decay)
         amp = cfg.train.get("amp", False)

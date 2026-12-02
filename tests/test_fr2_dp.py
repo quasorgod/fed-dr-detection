@@ -114,3 +114,29 @@ def test_partial_trainable_dp_only_updates_unfrozen(cfg):
     after = model.state_dict()
     changed = {k for k in before if not torch.equal(before[k], after[k])}
     assert changed and all(k.startswith(("final_conv.", "head.")) for k in changed)
+
+
+def _frozen_bn_cfg(cfg):
+    from common.config import _to_cfg, set_dotted
+    import copy
+    d = copy.deepcopy(dict(cfg))
+    set_dotted(d, "model.norm", "frozen_bn")
+    return _to_cfg(d)
+
+
+def test_frozen_bn_per_sample_grads_exact_and_stats_fixed(cfg):
+    from common.model import train_mode
+    torch.manual_seed(0)
+    model = train_mode(build_model(_frozen_bn_cfg(cfg)))
+    bn = [m for m in model.modules() if isinstance(m, nn.modules.batchnorm._BatchNorm)]
+    assert bn and not any(m.training for m in bn)
+    stats = {k: v.clone() for k, v in model.state_dict().items() if "running" in k}
+    x, y = torch.randn(3, 3, 64, 64), torch.tensor([0, 2, 4])
+    psg, _ = GradientPrivacyManager(model, AdaptivePrivacyConfig()).per_sample_grads(x, y)
+    for i in range(3):
+        model.zero_grad()
+        F.cross_entropy(model(x[i:i + 1]), y[i:i + 1]).backward()
+        for k, p in model.named_parameters():
+            assert torch.allclose(psg[k][i], p.grad, atol=1e-5), k
+    model(x)  # forward in "train" mode must not touch running stats
+    assert all(torch.equal(v, model.state_dict()[k]) for k, v in stats.items())

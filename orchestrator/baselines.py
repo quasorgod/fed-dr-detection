@@ -10,7 +10,7 @@ import torch.nn.functional as F
 from torch.utils.data import DataLoader
 
 from common.data import ArrayDataset, build_transforms
-from common.model import build_model, trainable_params
+from common.model import build_model, train_mode, trainable_params
 from common.utils import autocast, make_scaler
 from common.utils import save_json
 from eval.metrics import evaluate
@@ -35,7 +35,7 @@ def run_centralized(exp: Experiment) -> dict:
     t_start = time.time()
     for ep in range(E):
         t0 = time.time()
-        model.train()
+        train_mode(model)
         losses = []
         for xb, yb in loader:
             xb, yb = xb.to(dev, non_blocking=True), yb.to(dev, non_blocking=True)

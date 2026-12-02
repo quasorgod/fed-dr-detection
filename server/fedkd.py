@@ -18,7 +18,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
 
-from common.model import build_model, trainable_params
+from common.model import build_model, train_mode, trainable_params
 from common.utils import autocast, make_scaler
 from orchestrator.messages import GlobalModelUpdate, LogitUpdate
 
@@ -82,7 +82,7 @@ class FedKDServer:
 
     def distill(self, targets: torch.Tensor) -> float:
         cfg = self.cfg.fedkd
-        self.model.train()
+        train_mode(self.model)
         opt = torch.optim.AdamW(trainable_params(self.model), lr=cfg.distill_lr,
                                 weight_decay=self.cfg.train.weight_decay)
         amp = self.cfg.train.get("amp", False)

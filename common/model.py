@@ -55,11 +55,26 @@ def build_model(cfg) -> nn.Module:
     m = timm.create_model(
         cfg.model.name, pretrained=cfg.model.pretrained, num_classes=cfg.data.num_classes
     )
-    m = bn_to_gn(m, cfg.model.get("max_groups", 32))
+    if cfg.model.get("norm", "groupnorm") == "groupnorm":
+        m = bn_to_gn(m, cfg.model.get("max_groups", 32))
+    else:  # "frozen_bn": keep pretrained BatchNorm, always eval mode (per-sample, DP-safe)
+        for mod in m.modules():
+            if isinstance(mod, nn.modules.batchnorm._BatchNorm):
+                mod.momentum = 0.0  # running stats can never change
     for mod in m.modules():
         if hasattr(mod, "inplace"):
             mod.inplace = False
     return apply_trainable(m, cfg.model.get("trainable", "all"))
+
+
+def train_mode(m: nn.Module) -> nn.Module:
+    """model.train(), but BatchNorm layers (if any) stay in eval mode, so they use
+    frozen pretrained statistics and never mix samples within a batch."""
+    m.train()
+    for mod in m.modules():
+        if isinstance(mod, nn.modules.batchnorm._BatchNorm):
+            mod.eval()
+    return m
 
 
 def count_params(m: nn.Module, trainable_only: bool = False) -> int:
