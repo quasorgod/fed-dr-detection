@@ -1,0 +1,31 @@
+# Tiny CPU run to check the whole pipeline wires up (synthetic data, tiny model).
+_base_: default.yaml
+run_name: smoke
+device: cpu
+data:
+  synthetic: true
+  synthetic_n: 120
+  img_size: 64
+  num_workers: 0
+  public_size: 32
+model:
+  name: mobilevit_xxs
+  pretrained: false
+train:
+  rounds: 2
+  local_epochs: 1
+  batch_size: 8
+dp:
+  microbatch: 8
+fedkd:
+  distill_epochs: 1
+baselines:
+  centralized_epochs: 1
+  fedavg_rounds: 2
+gia:
+  iters: 20
+  num_targets: 1
+output:
+  results_dir: results/_smoke
+  checkpoint_dir: checkpoints/_smoke
+  save_every_round: false

@@ -1,0 +1,7 @@
+# TC-NFR-4.1: scale to a 4th node by config only (inherits default.yaml)
+_base_: default.yaml
+run_name: fedkd_dp_4nodes
+partition:
+  num_nodes: 4
+heterogeneity:
+  profiles: [clean, blur_lowres, color_shift, clean]

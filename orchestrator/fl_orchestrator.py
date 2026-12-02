@@ -1,0 +1,121 @@
+"""FR5 — End-to-end federated orchestration (FedKD + FedLC + adaptive DP).
+
+Each round t:
+  server broadcast -> each node: load global, E local epochs DP-SGD at σ(t),
+  logits on public batch -> server: FedKD avg -> FedLC -> KD distillation
+  -> evaluate -> log -> checkpoint.
+Stops after T rounds, on convergence (optional), or *before* a round that would
+push any node past ε_max.
+"""
+from __future__ import annotations
+
+import os
+import time
+
+import torch
+
+from common.model import count_params
+from common.utils import save_json
+from eval.metrics import evaluate
+from eval.plots import plot_confusion, plot_rounds
+from nodes.privacy import AdaptivePrivacyConfig
+from orchestrator.setup import Experiment, RoundLogger, peak_vram_gb
+from server.fedkd import FedKDServer
+
+
+class FLOrchestrator:
+    def __init__(self, exp: Experiment):
+        self.exp, self.cfg = exp, exp.cfg
+        self.nodes = exp.make_nodes()
+        self.server = FedKDServer(self.cfg, exp.public_ds, exp.device)
+        self.pcfg = AdaptivePrivacyConfig.from_cfg(self.cfg.dp)
+        self.public_loader = exp.public_loader()
+        self.test_loaders = exp.test_loaders()
+        self.logger = RoundLogger(os.path.join(exp.run_dir, "rounds.csv"))
+        # what a FedAvg node would upload: its full model
+        self.fedavg_bytes = self.nodes[0].weight_update().payload_bytes()
+
+    def run(self) -> dict:
+        cfg, exp = self.cfg, self.exp
+        dp = cfg.dp.enabled
+        T = cfg.train.rounds
+        stop_reason, best, since_best = "completed_T_rounds", -1.0, 0
+        print(f"[FL] {len(self.nodes)} nodes | {count_params(self.server.model) / 1e6:.2f}M params "
+              f"| DP={dp} | FedLC={cfg.fedlc.enabled} | T={T}", flush=True)
+        t_start = time.time()
+        metrics = None
+        for t in range(T):
+            sigma = self.pcfg.sigma(t) if dp else None
+            if dp:
+                proj = max(n.projected_epsilon(sigma) for n in self.nodes)
+                if proj > self.pcfg.eps_max:
+                    stop_reason = f"eps_max_reached_before_round_{t + 1}(projected {proj:.2f})"
+                    print(f"[FL] stopping: {stop_reason}", flush=True)
+                    break
+            t0 = time.time()
+            eps_now = max((n.epsilon() for n in self.nodes), default=0.0) if dp else 0.0
+            msg = self.server.broadcast(eps_now)
+            updates, node_stats = [], {}
+            for node in self.nodes:
+                node.receive_global(msg)
+                node_stats[node.node_id] = node.local_train(sigma)
+                updates.append(node.compute_logits(self.public_loader))
+            distill_loss = self.server.step(updates)
+            metrics = evaluate(self.server.model, self.test_loaders, exp.device,
+                               cfg.data.num_classes)
+            g = metrics["global"]
+            uplink = max(u.payload_bytes() for u in updates)
+            row = {
+                "round": t + 1, "sigma": sigma if dp else 0.0,
+                "eps_max_node": max(s["epsilon"] for s in node_stats.values()) if dp else None,
+                **{f"eps_{k}": s["epsilon"] for k, s in node_stats.items() if dp},
+                **{f"loss_{k}": s["loss"] for k, s in node_stats.items()},
+                "all_losses_finite": all(s["finite"] for s in node_stats.values()),
+                "distill_loss": distill_loss,
+                "acc": g["accuracy"], "macro_f1": g["macro_f1"], "qwk": g["qwk"],
+                "referable_acc": g["referable_accuracy"],
+                "recall_mild": g["per_class"]["Mild"]["recall"],
+                "recall_severe": g["per_class"]["Severe"]["recall"],
+                "uplink_bytes_per_node": uplink, "fedavg_bytes_per_node": self.fedavg_bytes,
+                "comm_reduction_pct": 100 * (1 - uplink / self.fedavg_bytes),
+                "round_seconds": time.time() - t0,
+                "peak_vram_gb": peak_vram_gb(exp.device),
+            }
+            self.logger.log(row)
+            if cfg.output.save_every_round:
+                torch.save(self.server.model.state_dict(),
+                           os.path.join(exp.ckpt_dir, f"round_{t + 1}.pt"))
+            if cfg.train.convergence_patience:
+                if g["macro_f1"] > best + 1e-4:
+                    best, since_best = g["macro_f1"], 0
+                else:
+                    since_best += 1
+                    if since_best >= cfg.train.convergence_patience:
+                        stop_reason = f"converged_round_{t + 1}"
+                        break
+
+        torch.save(self.server.model.state_dict(), os.path.join(exp.ckpt_dir, "global_final.pt"))
+        if metrics is None:
+            metrics = evaluate(self.server.model, self.test_loaders, exp.device,
+                               cfg.data.num_classes)
+        summary = {
+            "mode": "fedkd" + ("+fedlc" if cfg.fedlc.enabled else "") + ("+dp" if dp else ""),
+            "stop_reason": stop_reason,
+            "rounds_completed": len(self.logger.rows),
+            "final_epsilon_per_node": {n.node_id: n.epsilon() for n in self.nodes} if dp else None,
+            "delta": cfg.dp.delta if dp else None,
+            "uplink_bytes_per_node_per_round": self.logger.rows[-1]["uplink_bytes_per_node"]
+            if self.logger.rows else None,
+            "fedavg_bytes_per_node_per_round": self.fedavg_bytes,
+            "all_losses_finite": all(r["all_losses_finite"] for r in self.logger.rows),
+            "total_train_seconds": time.time() - t_start,
+            "setup_seconds": exp.setup_seconds,
+            "peak_vram_gb": peak_vram_gb(exp.device),
+            "heterogeneity": exp.het_metrics,
+            "metrics": metrics,
+        }
+        save_json(summary, os.path.join(exp.run_dir, "final_metrics.json"))
+        plot_rounds(self.logger.rows, os.path.join(exp.run_dir, "curves.png"))
+        plot_confusion(metrics["global"]["confusion_matrix"],
+                       os.path.join(exp.run_dir, "confusion_matrix.png"), summary["mode"])
+        return summary
