@@ -20,7 +20,7 @@ from orchestrator.setup import Experiment, RoundLogger, peak_vram_gb
 
 
 def run_centralized(exp: Experiment) -> dict:
-    cfg, dev = exp.cfg, exp.device
+    cfg, dev = exp.variant_cfg(**{"dp.enabled": False}), exp.device  # non-private: full fine-tune
     x, y = exp.pooled_train()
     loader = DataLoader(ArrayDataset(x, y, build_transforms(True, cfg.train.augment)),
                         batch_size=cfg.train.batch_size, shuffle=True, **exp.loader_kwargs())
@@ -53,9 +53,10 @@ def run_centralized(exp: Experiment) -> dict:
                     "macro_f1": m["macro_f1"], "qwk": m["qwk"],
                     "referable_acc": m["referable_accuracy"], "round_seconds": time.time() - t0})
     metrics = evaluate(model, tests, dev, cfg.data.num_classes)
+    val_metrics = evaluate(model, mons, dev, cfg.data.num_classes) if split == "val" else None
     torch.save(model.state_dict(), os.path.join(exp.ckpt_dir, "centralized_final.pt"))
     summary = {"mode": "centralized", "epochs": E, "total_train_seconds": time.time() - t_start,
-               "peak_vram_gb": peak_vram_gb(dev), "metrics": metrics}
+               "peak_vram_gb": peak_vram_gb(dev), "metrics": metrics, "val_metrics": val_metrics}
     save_json(summary, os.path.join(exp.run_dir, "final_metrics.json"))
     plot_rounds(logger.rows, os.path.join(exp.run_dir, "curves.png"))
     plot_confusion(metrics["global"]["confusion_matrix"],
@@ -109,13 +110,14 @@ def run_fedavg(exp: Experiment) -> dict:
                     "uplink_bytes_per_node": max(u.payload_bytes() for u in updates),
                     "round_seconds": time.time() - t0})
     metrics = evaluate(global_model, tests, dev, cfg.data.num_classes)
+    val_metrics = evaluate(global_model, mons, dev, cfg.data.num_classes) if split == "val" else None
     torch.save(global_model.state_dict(), os.path.join(exp.ckpt_dir, "fedavg_final.pt"))
     summary = {"mode": "fedavg" + ("+dp" if cfg.dp.enabled else ""), "stop_reason": stop_reason,
                "rounds_completed": len(logger.rows),
                "uplink_bytes_per_node_per_round": logger.rows[-1]["uplink_bytes_per_node"]
                if logger.rows else None,
                "total_train_seconds": time.time() - t_start,
-               "peak_vram_gb": peak_vram_gb(dev), "metrics": metrics}
+               "peak_vram_gb": peak_vram_gb(dev), "metrics": metrics, "val_metrics": val_metrics}
     save_json(summary, os.path.join(exp.run_dir, "final_metrics.json"))
     plot_rounds(logger.rows, os.path.join(exp.run_dir, "curves.png"))
     plot_confusion(metrics["global"]["confusion_matrix"],

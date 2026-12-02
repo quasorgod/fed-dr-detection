@@ -44,3 +44,20 @@ def test_digest_mode_keeps_local_model_and_runs(cfg):
     g = orch.server.model.state_dict()
     assert any(not torch.equal(v, g[k]) for k, v in node.model.state_dict().items()
                if v.is_floating_point())                           # local != global (kept)
+
+
+def test_trainable_only_limits_private_dp_runs(cfg):
+    from common.model import build_model
+    dp_model = build_model(_with(cfg, **{"model.trainable": "head"}))
+    nodp_model = build_model(_with(cfg, **{"model.trainable": "head", "dp.enabled": False}))
+    assert not all(p.requires_grad for p in dp_model.parameters())
+    assert all(p.requires_grad for p in nodp_model.parameters())
+
+
+def test_val_table_and_centralized_val_metrics(cfg):
+    from eval.report import val_table
+    from orchestrator.baselines import run_centralized
+    exp = Experiment(_with(cfg, **{"baselines.centralized_epochs": 1}), "c")
+    s = run_centralized(exp)
+    assert s["val_metrics"] is not None
+    assert "| c |" in val_table([exp.run_dir])

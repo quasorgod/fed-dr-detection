@@ -26,6 +26,25 @@ def _minority_recall(m):
     return (pc["Mild"]["recall"] + pc["Severe"]["recall"]) / 2
 
 
+def val_table(run_dirs) -> str:
+    """Compact comparison on the VALIDATION split (for tuning sweeps)."""
+    lines = ["| Run | Rounds | Val acc | Val macro-F1 | Val QWK | Val referable | Mild rec | Severe rec | eps |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    for d in run_dirs:
+        r = _load(d)
+        if not r or not r.get("val_metrics"):
+            continue
+        g = r["val_metrics"]["global"]
+        pc = g["per_class"]
+        eps = r.get("final_epsilon_per_node")
+        e = f"{max(eps.values()):.2f}" if eps else "-"
+        rounds = r.get("rounds_completed", r.get("epochs", "-"))
+        lines.append(f"| {os.path.basename(d)} | {rounds} | {g['accuracy']:.3f} | {g['macro_f1']:.3f} | "
+                     f"{g['qwk']:.3f} | {g['referable_accuracy']:.3f} | {pc['Mild']['recall']:.2f} | "
+                     f"{pc['Severe']['recall']:.2f} | {e} |")
+    return "\n".join(lines) + "\n"
+
+
 def build_report(run_dirs, out_path, eps_max=10.0, T=20):
     runs = [r for r in (_load(d) for d in run_dirs) if r]
     gia = next((load_json(os.path.join(d, "gia", "gia_results.json")) for d in run_dirs

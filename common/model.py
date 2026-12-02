@@ -64,7 +64,10 @@ def build_model(cfg) -> nn.Module:
     for mod in m.modules():
         if hasattr(mod, "inplace"):
             mod.inplace = False
-    return apply_trainable(m, cfg.model.get("trainable", "all"))
+    # model.trainable limits what DP-SGD updates on PRIVATE data. Runs without DP
+    # (centralized, FedAvg, no-DP ablations) always fine-tune the whole network.
+    mode = cfg.model.get("trainable", "all") if cfg.dp.enabled else "all"
+    return apply_trainable(m, mode)
 
 
 def train_mode(m: nn.Module) -> nn.Module:

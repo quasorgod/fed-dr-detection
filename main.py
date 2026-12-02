@@ -25,12 +25,13 @@ def main():
     ap.add_argument("--name", default=None, help="run name (results/<name>)")
     ap.add_argument("--checkpoint", default=None)
     ap.add_argument("--runs", nargs="*", default=None)
+    ap.add_argument("--val", action="store_true", help="report: compact table on the val split")
     a = ap.parse_args()
 
     if a.cmd == "report":
-        from eval.report import build_report
+        from eval.report import build_report, val_table
         runs = a.runs or sorted(glob.glob("results/*"))
-        print(build_report(runs, "results/test_case_report.md"))
+        print(val_table(runs) if a.val else build_report(runs, "results/test_case_report.md"))
         return
 
     cfg = load_config(a.config, a.set)
