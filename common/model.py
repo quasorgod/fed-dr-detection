@@ -64,6 +64,10 @@ def build_model(cfg) -> nn.Module:
     for mod in m.modules():
         if hasattr(mod, "inplace"):
             mod.inplace = False
+    ckpt = cfg.model.get("init_checkpoint")
+    if ckpt:
+        state = torch.load(ckpt, map_location="cpu")
+        m.load_state_dict(state.get("model", state) if isinstance(state, dict) else state)
     # model.trainable limits what DP-SGD updates on PRIVATE data. Runs without DP
     # (centralized, FedAvg, no-DP ablations) always fine-tune the whole network.
     mode = cfg.model.get("trainable", "all") if cfg.dp.enabled else "all"

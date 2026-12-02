@@ -32,10 +32,38 @@ replace them once the full runs finish.
 | # | Change | Evidence |
 |---|---|---|
 | A1 | **FedLC prior from label counts** (5 integers per node per round), as in Zhang et al. 2022. Previous implementation estimated the prior from the teacher's own predictions. | Self-estimated prior forces the mean prediction to uniform and erases the class imbalance information. |
-| A2 | **FedLC τ = 0.5** (report: 1.0) | τ = 1 over-corrected: Mild/Severe recall 0.75–0.9 while accuracy dropped. *To confirm on val.* |
+| A2 | **FedLC off in the main runs**, kept as an ablation (report: τ = 1.0) | Stacked on class-aware voting it double-corrects: val acc 0.764 → 0.715 without DP, 0.125 with DP. |
 | A3 | **Ensemble in probability space, per-class votes weighted by each node's class count** (report: z̄ = Σ (n_k/n)·z_k on raw logits) | A node that never saw a class (Node 2 has 0 Mild) outputs a large negative logit for it and vetoes it under logit averaging. No-DP, 5 rounds: best macro-F1 0.38 → **0.52**, best QWK 0.73 → **0.80**. |
-| A4 | **Digest mode**: nodes keep their own model across rounds and distil the received global model on the public batch (FedMD / DS-FL), instead of overwriting their weights. | With overwrite, nodes never accumulate knowledge and teachers stay weak; accuracy oscillated round to round. *To confirm on val.* |
+| A4 | ~~Digest mode~~: **reverted.** Implemented (nodes keep their own model and distil the global one on public data), but on val it was slightly worse than loading the global weights (0.755 vs 0.764 acc). | Sweep 1. |
 | A5 | Server distillation: 5 epochs at lr 3e-4 (was 2 epochs at lr 1e-4; neither specified in the report). | Distillation loss was ~1e-4, meaning the server learned almost nothing per round. |
+
+## Validation sweep 1 (6 rounds, val split, after dedup)
+
+| Run | Val acc | Val QWK | Val referable |
+|---|---|---|---|
+| Centralized (ImageNet start, 10 epochs, full fine-tune) | 0.826 | 0.891 | 0.912 |
+| FL no DP, global init, class-aware prob voting, no FedLC | **0.764** | **0.814** | 0.900 |
+| FL no DP, digest init, class-aware voting | 0.755 | 0.798 | 0.895 |
+| FL no DP, global init, sample-weighted + FedLC τ=0.5 | 0.715 | 0.782 | 0.903 |
+| FL + DP (final / head / digest), ImageNet start, lr 3e-4 | 0.516 | 0.000 | 0.613 |
+| FL + DP + FedLC τ=0.5 | 0.125 | 0.096 | 0.464 |
+
+Findings:
+- **Global init beats digest**, so A4 (digest) is reverted to `local_init: global`.
+- **Class-aware probability voting already rebalances.** Adding FedLC on top over-corrects,
+  so FedLC is off in the main runs and kept as an ablation.
+- **Under DP every setting collapses to "always No-DR".** A local check shows the DP
+  machinery is correct: with σ = 0 the DP path reaches 99% vs 100% for normal training on
+  synthetic data. Training only the head on top of non-fundus (ImageNet) features fails even
+  without noise, and lr 3e-4 is too small for noisy steps. This motivates:
+
+## Public pretraining (new)
+
+| # | Change | Why |
+|---|---|---|
+| D1 | **Pretrain MobileViT-S on EyePACS 2015** (35,126 labelled fundus photos, CC0 224-px Kaggle copy, different source/country from APTOS) before federated training; BatchNorm adapts here, then stays frozen. | Public data costs no privacy budget. The DP phase then only has to adjust a head that already recognises DR, which is the standard recipe for usable DP fine-tuning. |
+| D2 | **Separate DP learning rate** (`dp.lr`, swept over 1e-3 to 1e-2) | Noisy DP-SGD steps need a larger step size than clean fine-tuning. |
+| D3 | Copies that mix APTOS into EyePACS ("2015 & 2019" sets) are deliberately **not** used. | They would put APTOS images (possibly our test images) into pretraining. |
 
 ## Unchanged from the report
 

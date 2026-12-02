@@ -1,6 +1,7 @@
 """Entry point.
 
   python main.py partition   --config configs/default.yaml        # FR1 only
+  python main.py pretrain    --config configs/default.yaml        # public EyePACS pretraining
   python main.py fl          --config configs/default.yaml        # FR2-FR5 (main system)
   python main.py fl          --config configs/default.yaml --set fedlc.enabled=false --name fedkd_nolc
   python main.py fedavg      --config configs/default.yaml        # FR6 baseline
@@ -19,7 +20,8 @@ from common.config import load_config
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["partition", "fl", "fedavg", "centralized", "gia", "report"])
+    ap.add_argument("cmd", choices=["partition", "pretrain", "fl", "fedavg", "centralized", "gia",
+                                    "report"])
     ap.add_argument("--config", default="configs/default.yaml")
     ap.add_argument("--set", nargs="*", default=[], help="dotted overrides, e.g. train.rounds=5")
     ap.add_argument("--name", default=None, help="run name (results/<name>)")
@@ -38,11 +40,18 @@ def main():
     from orchestrator.setup import Experiment
 
     default_names = {"fl": cfg.run_name, "fedavg": "fedavg", "centralized": "centralized",
-                     "gia": "gia", "partition": "partition"}
+                     "gia": "gia", "partition": "partition",
+                     "pretrain": "pretrain"}
     exp = Experiment(cfg, a.name or default_names[a.cmd])
 
     if a.cmd == "partition":
         out = exp.het_metrics
+    elif a.cmd == "pretrain":
+        from orchestrator.pretrain import run_pretrain
+        s = run_pretrain(exp)
+        out = {"checkpoint": s["checkpoint"],
+               "eyepacs_holdout_acc": s["eyepacs_holdout"]["accuracy"],
+               "eyepacs_holdout_qwk": s["eyepacs_holdout"]["qwk"]}
     elif a.cmd == "fl":
         from orchestrator.fl_orchestrator import FLOrchestrator
         out = FLOrchestrator(exp).run()

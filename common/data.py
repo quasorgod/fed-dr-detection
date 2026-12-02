@@ -199,3 +199,38 @@ def denormalize(x: torch.Tensor) -> torch.Tensor:
     m = torch.tensor(IMAGENET_MEAN, device=x.device).view(-1, 1, 1)
     s = torch.tensor(IMAGENET_STD, device=x.device).view(-1, 1, 1)
     return (x * s + m).clamp(0, 1)
+
+
+# ---------------------------------------------------------------- public pretraining data
+def find_pretrain_files(root: str = "auto"):
+    """EyePACS 2015 (Kaggle 'diabetic-retinopathy-2015-data-colored-resized', CC0):
+    trainLabels.csv (image, level) + images somewhere below root. Returns (paths, labels)."""
+    import glob
+    if root == "auto":
+        hits = glob.glob("/kaggle/input/**/trainLabels.csv", recursive=True)
+        if not hits:
+            raise FileNotFoundError("EyePACS trainLabels.csv not found under /kaggle/input")
+        csv = hits[0]
+        root = os.path.dirname(csv)
+    else:
+        csv = os.path.join(root, "trainLabels.csv")
+    df = pd.read_csv(csv)
+    files = {}
+    for ext in ("png", "jpeg", "jpg"):
+        for f in glob.glob(os.path.join(root, "**", f"*.{ext}"), recursive=True):
+            files[os.path.splitext(os.path.basename(f))[0]] = f
+    df = df[df.image.isin(files)]
+    return np.array([files[i] for i in df.image]), df.level.values.astype(np.int64)
+
+
+class StreamingFundusDataset(Dataset):
+    """Reads + Ben-Graham-preprocesses each image on the fly (no giant RAM cache)."""
+
+    def __init__(self, paths, labels, size: int, transform):
+        self.paths, self.labels, self.size, self.transform = paths, labels, size, transform
+
+    def __len__(self):
+        return len(self.paths)
+
+    def __getitem__(self, i):
+        return self.transform(_load_one((self.paths[i], self.size))), int(self.labels[i])

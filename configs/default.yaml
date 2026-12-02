@@ -42,6 +42,7 @@ model:                   # Section 4.5
   pretrained: true
   norm: frozen_bn        # [CHANGED] frozen pretrained BatchNorm (DP-safe) | groupnorm
   max_groups: 32         # only for norm=groupnorm
+  init_checkpoint: null  # [CHANGED] start from the EyePACS-pretrained checkpoint (main.py pretrain)
   trainable: final       # [CHANGED] params updated on PRIVATE data under DP: all | head | final |
                          #   last_stage | last_two_stages (public-data steps may train all, see fedkd)
 
@@ -53,8 +54,8 @@ train:                   # FR2 / Section 4.5
   weight_decay: 0.01
   augment: true
   convergence_patience: null   # stop early if global macro-F1 doesn't improve for N rounds
-  local_init: digest     # [CHANGED] digest: keep local model, distil the received global model on
-                         #   the public batch (FedMD/DS-FL) | global: overwrite with global weights
+  local_init: global     # global (report): load global weights | digest: keep local model and
+                         #   distil the global one on public data (tested: slightly worse)
   digest_epochs: 1
   amp: true              # fp16 autocast for NON-private compute only (distill, eval, baselines)
 
@@ -67,6 +68,7 @@ dp:                      # FR2 / NFR1
   delta: 1.0e-5
   eps_max: 10.0
   microbatch: 16         # per-sample-grad chunk size (memory knob only)
+  lr: 3.0e-3             # [CHANGED] DP-SGD learning rate (noisy steps need a larger lr than 3e-4)
   batch_size: 64         # [CHANGED] expected DP batch (report 16: noise ~200x the clipped signal)
 
 fedkd:                   # FR3
@@ -80,9 +82,19 @@ fedkd:                   # FR3
                                 #   update the whole network; private-data DP steps don't
 
 fedlc:                   # FR4
-  enabled: true
+  enabled: false         # [CHANGED] off in main runs: class-aware voting already rebalances (sweep 1)
   tau: 0.5                    # [CHANGED] report 1.0 over-corrects toward rare classes
   prior_source: class_counts  # [CHANGED] label counts, as in Zhang et al. 2022 (5 ints/node)
+
+pretrain:                # [CHANGED] public EyePACS pretraining (no privacy cost)
+  root: auto             # finds trainLabels.csv under /kaggle/input
+  epochs: 8
+  lr: 1.0e-3
+  batch_size: 64
+  holdout: 0.05
+  label_smoothing: 0.05
+  max_images: null       # cap for quick tests
+  out: checkpoints/eyepacs_pretrained.pt
 
 baselines:               # FR6
   centralized_epochs: 15

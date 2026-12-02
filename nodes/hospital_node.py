@@ -119,7 +119,8 @@ class HospitalNode:
     def local_train(self, sigma: float | None) -> dict:
         cfg = self.cfg
         train_mode(self.model)
-        opt = torch.optim.AdamW(trainable_params(self.model), lr=cfg.train.lr,
+        lr = (cfg.dp.get("lr") or cfg.train.lr) if self.dp else cfg.train.lr
+        opt = torch.optim.AdamW(trainable_params(self.model), lr=lr,
                                 weight_decay=cfg.train.weight_decay)
         amp = cfg.train.get("amp", False)
         scaler = make_scaler(self.device, amp)
