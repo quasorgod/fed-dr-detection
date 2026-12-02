@@ -88,6 +88,18 @@ def _synthetic_bank(n: int, size: int, seed: int, labeled=True) -> ImageBank:
     return ImageBank(ids, imgs, labels.astype(np.int64) if labeled else None)
 
 
+def resolve_root(root: str) -> str:
+    """'auto' (or a missing path) -> find the folder holding APTOS train.csv."""
+    if root and root != "auto" and os.path.exists(os.path.join(root, "train.csv")):
+        return root
+    import glob
+    hits = [h for h in glob.glob("/kaggle/input/**/train.csv", recursive=True)
+            if os.path.isdir(os.path.join(os.path.dirname(h), "train_images"))]
+    if not hits:
+        raise FileNotFoundError(f"APTOS data not found (data.root={root})")
+    return os.path.dirname(hits[0])
+
+
 def load_train_bank(cfg) -> ImageBank:
     d = cfg.data
     if d.synthetic:
@@ -95,12 +107,13 @@ def load_train_bank(cfg) -> ImageBank:
     os.makedirs(d.cache_dir, exist_ok=True)
     cache = os.path.join(d.cache_dir, f"train_{d.img_size}.npz")
     if os.path.exists(cache):
-        z = np.load(cache)
-        return ImageBank(z["ids"], z["images"], z["labels"])
-    df = pd.read_csv(os.path.join(d.root, "train.csv"))
-    paths = [os.path.join(d.root, "train_images", f"{i}.png") for i in df.id_code]
+        z = np.load(cache, allow_pickle=True)  # our own cache file
+        return ImageBank(z["ids"].astype(str), z["images"], z["labels"])
+    root = resolve_root(d.root)
+    df = pd.read_csv(os.path.join(root, "train.csv"))
+    paths = [os.path.join(root, "train_images", f"{i}.png") for i in df.id_code]
     imgs = preprocess_folder(paths, d.img_size, os.cpu_count() or 4)
-    bank = ImageBank(df.id_code.values, imgs, df.diagnosis.values.astype(np.int64))
+    bank = ImageBank(df.id_code.values.astype(str), imgs, df.diagnosis.values.astype(np.int64))
     np.savez(cache, ids=bank.ids, images=bank.images, labels=bank.labels)
     return bank
 
@@ -113,11 +126,12 @@ def load_public_bank(cfg, train_bank: ImageBank | None = None) -> ImageBank:
     if d.public_source == "aptos_test":
         cache = os.path.join(d.cache_dir, f"public_{d.img_size}_{d.public_size}.npz")
         if os.path.exists(cache):
-            z = np.load(cache)
-            return ImageBank(z["ids"], z["images"], None)
-        df = pd.read_csv(os.path.join(d.root, "test.csv"))
-        ids = df.id_code.sample(n=min(d.public_size, len(df)), random_state=cfg.seed).values
-        paths = [os.path.join(d.root, "test_images", f"{i}.png") for i in ids]
+            z = np.load(cache, allow_pickle=True)
+            return ImageBank(z["ids"].astype(str), z["images"], None)
+        root = resolve_root(d.root)
+        df = pd.read_csv(os.path.join(root, "test.csv"))
+        ids = df.id_code.sample(n=min(d.public_size, len(df)), random_state=cfg.seed).values.astype(str)
+        paths = [os.path.join(root, "test_images", f"{i}.png") for i in ids]
         imgs = preprocess_folder(paths, d.img_size, os.cpu_count() or 4)
         np.savez(cache, ids=ids, images=imgs)
         return ImageBank(ids, imgs, None)

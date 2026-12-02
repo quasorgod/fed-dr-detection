@@ -12,7 +12,8 @@ from opacus.data_loader import DPDataLoader
 from torch.utils.data import DataLoader
 
 from common.data import ArrayDataset, build_transforms
-from common.model import build_model
+from common.model import build_model, trainable_params
+from common.utils import autocast, make_scaler
 from nodes.privacy import AdaptivePrivacyConfig, GradientPrivacyManager
 from orchestrator.messages import GlobalModelUpdate, LogitUpdate, WeightUpdate
 
@@ -25,7 +26,7 @@ class HospitalNode:
         self.train_ds = ArrayDataset(train_imgs, train_labels, build_transforms(True, cfg.train.augment))
         self.test_ds = ArrayDataset(test_imgs, test_labels, build_transforms(False))
         self.model = build_model(cfg).to(device)
-        bs = cfg.train.batch_size
+        bs = (cfg.dp.get("batch_size") or cfg.train.batch_size) if cfg.dp.enabled else cfg.train.batch_size
         self.sample_rate = min(1.0, bs / self.n_train)
         self.expected_batch = self.sample_rate * self.n_train
         base = DataLoader(self.train_ds, batch_size=bs, shuffle=True, drop_last=False,
@@ -56,8 +57,10 @@ class HospitalNode:
     def local_train(self, sigma: float | None) -> dict:
         cfg = self.cfg
         self.model.train()
-        opt = torch.optim.AdamW(self.model.parameters(), lr=cfg.train.lr,
+        opt = torch.optim.AdamW(trainable_params(self.model), lr=cfg.train.lr,
                                 weight_decay=cfg.train.weight_decay)
+        amp = cfg.train.get("amp", False)
+        scaler = make_scaler(self.device, amp)
         losses, gnorms = [], []
         for _ in range(cfg.train.local_epochs):
             for x, y in self.loader:
@@ -70,9 +73,11 @@ class HospitalNode:
                         losses.append(l)
                 else:
                     opt.zero_grad(set_to_none=True)
-                    loss = F.cross_entropy(self.model(x), y)
-                    loss.backward()
-                    opt.step()
+                    with autocast(self.device, amp):
+                        loss = F.cross_entropy(self.model(x), y)
+                    scaler.scale(loss).backward()
+                    scaler.step(opt)
+                    scaler.update()
                     losses.append(loss.item())
         mean_loss = float(np.mean(losses)) if losses else float("nan")
         return {"loss": mean_loss, "finite": bool(math.isfinite(mean_loss)),
@@ -82,7 +87,8 @@ class HospitalNode:
     @torch.no_grad()
     def compute_logits(self, public_loader) -> LogitUpdate:
         self.model.eval()
-        out = torch.cat([self.model(x.to(self.device)).float().cpu() for x, _ in public_loader])
+        with autocast(self.device, self.cfg.train.get("amp", False)):
+            out = torch.cat([self.model(x.to(self.device)).float().cpu() for x, _ in public_loader])
         cc = self.class_counts if self.cfg.fedlc.prior_source == "class_counts" else None
         return LogitUpdate(self.node_id, out, self.n_train, cc)
 

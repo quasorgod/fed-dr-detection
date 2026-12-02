@@ -104,7 +104,8 @@ class GradientPrivacyManager:
             psg, losses = self.per_sample_grads(x, y)
             loss = float(losses.mean())
         else:
-            psg = {k: p.new_zeros((0, *p.shape)) for k, p in self.model.named_parameters()}
+            psg = {k: p.new_zeros((0, *p.shape)) for k, p in self.model.named_parameters()
+                   if p.requires_grad}
             loss = None
         gnorm = self.privatize(psg, sigma, expected_batch)
         optimizer.step()

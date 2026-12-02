@@ -99,3 +99,18 @@ def test_tc_nfr_5_1_missing_class_no_nan(cfg):
     for t in range(2):
         assert node.local_train(sigma=AdaptivePrivacyConfig().sigma(t))["finite"]
     assert all(torch.isfinite(p).all() for p in node.model.parameters())
+
+
+def test_partial_trainable_dp_only_updates_unfrozen(cfg):
+    from common.config import _to_cfg, set_dotted
+    import copy
+    d = copy.deepcopy(dict(cfg))
+    set_dotted(d, "model.trainable", "final")
+    model = build_model(_to_cfg(d))
+    before = {k: v.clone() for k, v in model.state_dict().items()}
+    gpm = GradientPrivacyManager(model, AdaptivePrivacyConfig())
+    opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=1e-2)
+    gpm.dp_step(torch.randn(4, 3, 64, 64), torch.randint(0, 5, (4,)), opt, 1.0, 0.1, 4.0)
+    after = model.state_dict()
+    changed = {k for k in before if not torch.equal(before[k], after[k])}
+    assert changed and all(k.startswith(("final_conv.", "head.")) for k in changed)

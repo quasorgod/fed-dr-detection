@@ -6,7 +6,7 @@ device: auto            # auto | cuda | cpu
 
 data:
   # Kaggle path of the APTOS 2019 competition data
-  root: /kaggle/input/aptos2019-blindness-detection
+  root: auto            # auto-detects the APTOS folder under /kaggle/input
   cache_dir: data/cache
   img_size: 224
   num_classes: 5
@@ -38,6 +38,7 @@ model:                   # Section 4.5
   name: mobilevit_s
   pretrained: true
   max_groups: 32         # BatchNorm -> GroupNorm (required by DP-SGD)
+  trainable: all         # NOT IN REPORT knob. all = report. head | final | last_stage | last_two_stages
 
 train:                   # FR2 / Section 4.5
   rounds: 20             # T
@@ -47,6 +48,7 @@ train:                   # FR2 / Section 4.5
   weight_decay: 0.01
   augment: true
   convergence_patience: null   # stop early if global macro-F1 doesn't improve for N rounds
+  amp: true              # fp16 autocast for NON-private compute only (distill, eval, baselines)
 
 dp:                      # FR2 / NFR1
   enabled: true
@@ -57,6 +59,7 @@ dp:                      # FR2 / NFR1
   delta: 1.0e-5
   eps_max: 10.0
   microbatch: 16         # per-sample-grad chunk size (memory knob only)
+  batch_size: null       # NOT IN REPORT knob. expected DP batch; null = train.batch_size (16, report)
 
 fedkd:                   # FR3
   temperature: 3.0       # NOT IN REPORT (KD temperature T, standard value)

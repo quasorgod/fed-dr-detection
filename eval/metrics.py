@@ -10,11 +10,13 @@ from common.utils import CLASS_NAMES
 
 
 @torch.no_grad()
-def predict(model, loader, device):
+def predict(model, loader, device, amp: bool = True):
+    from common.utils import autocast
     model.eval()
     ys, ps = [], []
     for x, y in loader:
-        ps.append(model(x.to(device)).argmax(1).cpu())
+        with autocast(device, amp):
+            ps.append(model(x.to(device)).argmax(1).cpu())
         ys.append(y)
     return torch.cat(ys).numpy(), torch.cat(ps).numpy()
 

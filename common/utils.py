@@ -73,6 +73,15 @@ def raw_nbytes(obj) -> int:
     return 8
 
 
+def autocast(device, enabled: bool):
+    """fp16 autocast on CUDA (T4 tensor cores). Never used inside DP-SGD steps."""
+    return torch.autocast("cuda", dtype=torch.float16, enabled=bool(enabled) and device.type == "cuda")
+
+
+def make_scaler(device, enabled: bool):
+    return torch.amp.GradScaler("cuda", enabled=bool(enabled) and device.type == "cuda")
+
+
 class Timer:
     def __enter__(self):
         self.t0 = time.time()

@@ -18,7 +18,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
 
-from common.model import build_model
+from common.model import build_model, trainable_params
+from common.utils import autocast, make_scaler
 from orchestrator.messages import GlobalModelUpdate, LogitUpdate
 
 
@@ -82,8 +83,10 @@ class FedKDServer:
     def distill(self, targets: torch.Tensor) -> float:
         cfg = self.cfg.fedkd
         self.model.train()
-        opt = torch.optim.AdamW(self.model.parameters(), lr=cfg.distill_lr,
+        opt = torch.optim.AdamW(trainable_params(self.model), lr=cfg.distill_lr,
                                 weight_decay=self.cfg.train.weight_decay)
+        amp = self.cfg.train.get("amp", False)
+        scaler = make_scaler(self.device, amp)
         loader = DataLoader(self.public_ds, batch_size=cfg.distill_batch_size, shuffle=True,
                             num_workers=self.cfg.data.num_workers,
                             pin_memory=self.device.type == "cuda")
@@ -92,10 +95,13 @@ class FedKDServer:
         for _ in range(cfg.distill_epochs):
             for x, idx in loader:
                 x = x.to(self.device, non_blocking=True)
-                loss = self.kd_loss(self.model(x), targets[idx.to(self.device)])
+                with autocast(self.device, amp):
+                    out = self.model(x)
+                loss = self.kd_loss(out.float(), targets[idx.to(self.device)])
                 opt.zero_grad(set_to_none=True)
-                loss.backward()
-                opt.step()
+                scaler.scale(loss).backward()
+                scaler.step(opt)
+                scaler.update()
                 losses.append(loss.item())
         self.round += 1
         return float(np.mean(losses))

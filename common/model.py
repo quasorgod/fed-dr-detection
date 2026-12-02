@@ -33,6 +33,24 @@ def bn_to_gn(module: nn.Module, max_groups: int = 32) -> nn.Module:
     return module
 
 
+TRAINABLE_PREFIXES = {
+    "all": None,
+    "head": ("head.",),
+    "final": ("final_conv.", "head."),
+    "last_stage": ("stages.4.", "final_conv.", "head."),
+    "last_two_stages": ("stages.3.", "stages.4.", "final_conv.", "head."),
+}
+
+
+def apply_trainable(m: nn.Module, mode: str = "all") -> nn.Module:
+    """Freeze everything except the chosen part (fewer DP-noised params = better
+    signal-to-noise under DP-SGD). 'all' = report behaviour."""
+    prefixes = TRAINABLE_PREFIXES[mode]
+    for n, p in m.named_parameters():
+        p.requires_grad = prefixes is None or n.startswith(prefixes)
+    return m
+
+
 def build_model(cfg) -> nn.Module:
     m = timm.create_model(
         cfg.model.name, pretrained=cfg.model.pretrained, num_classes=cfg.data.num_classes
@@ -41,8 +59,12 @@ def build_model(cfg) -> nn.Module:
     for mod in m.modules():
         if hasattr(mod, "inplace"):
             mod.inplace = False
-    return m
+    return apply_trainable(m, cfg.model.get("trainable", "all"))
 
 
-def count_params(m: nn.Module) -> int:
-    return sum(p.numel() for p in m.parameters())
+def count_params(m: nn.Module, trainable_only: bool = False) -> int:
+    return sum(p.numel() for p in m.parameters() if p.requires_grad or not trainable_only)
+
+
+def trainable_params(m: nn.Module):
+    return [p for p in m.parameters() if p.requires_grad]

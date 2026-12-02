@@ -10,7 +10,8 @@ import torch.nn.functional as F
 from torch.utils.data import DataLoader
 
 from common.data import ArrayDataset, build_transforms
-from common.model import build_model
+from common.model import build_model, trainable_params
+from common.utils import autocast, make_scaler
 from common.utils import save_json
 from eval.metrics import evaluate
 from eval.plots import plot_confusion, plot_rounds
@@ -25,7 +26,9 @@ def run_centralized(exp: Experiment) -> dict:
                         batch_size=cfg.train.batch_size, shuffle=True, **exp.loader_kwargs())
     model = build_model(cfg).to(dev)
     E = cfg.baselines.centralized_epochs
-    opt = torch.optim.AdamW(model.parameters(), lr=cfg.train.lr, weight_decay=cfg.train.weight_decay)
+    opt = torch.optim.AdamW(trainable_params(model), lr=cfg.train.lr, weight_decay=cfg.train.weight_decay)
+    amp = cfg.train.get("amp", False)
+    scaler = make_scaler(dev, amp)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=E * len(loader))
     logger = RoundLogger(os.path.join(exp.run_dir, "rounds.csv"))
     tests = exp.test_loaders()
@@ -36,10 +39,12 @@ def run_centralized(exp: Experiment) -> dict:
         losses = []
         for xb, yb in loader:
             xb, yb = xb.to(dev, non_blocking=True), yb.to(dev, non_blocking=True)
-            loss = F.cross_entropy(model(xb), yb)
+            with autocast(dev, amp):
+                loss = F.cross_entropy(model(xb), yb)
             opt.zero_grad(set_to_none=True)
-            loss.backward()
-            opt.step()
+            scaler.scale(loss).backward()
+            scaler.step(opt)
+            scaler.update()
             sched.step()
             losses.append(loss.item())
         m = evaluate(model, tests, dev, cfg.data.num_classes)["global"]
