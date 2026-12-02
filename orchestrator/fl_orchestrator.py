@@ -27,6 +27,8 @@ class FLOrchestrator:
     def __init__(self, exp: Experiment):
         self.exp, self.cfg = exp, exp.cfg
         self.nodes = exp.make_nodes()
+        for n in self.nodes:
+            n.attach_public(exp.public_ds)
         self.server = FedKDServer(self.cfg, exp.public_ds, exp.device)
         self.pcfg = AdaptivePrivacyConfig.from_cfg(self.cfg.dp)
         self.public_loader = exp.public_loader()
@@ -70,6 +72,8 @@ class FLOrchestrator:
                 "eps_max_node": max(s["epsilon"] for s in node_stats.values()) if dp else None,
                 **{f"eps_{k}": s["epsilon"] for k, s in node_stats.items() if dp},
                 **{f"loss_{k}": s["loss"] for k, s in node_stats.items()},
+                **({f"digest_{n.node_id}": n.last_digest_loss for n in self.nodes}
+                   if cfg.train.get("local_init", "global") == "digest" else {}),
                 "all_losses_finite": all(s["finite"] for s in node_stats.values()),
                 "distill_loss": distill_loss,
                 "acc": g["accuracy"], "macro_f1": g["macro_f1"], "qwk": g["qwk"],

@@ -41,10 +41,66 @@ class HospitalNode:
             self.privacy = None
             self.loader = base
         self.steps_per_epoch = len(self.loader)
+        self.public_ds = None
+        self._teacher = None
+        self._n_received = 0
+        self.last_digest_loss = None
 
     # ------------------------------------------------------------------ comms
+    def attach_public(self, public_ds):
+        """The shared unlabeled public batch (same images the logits are computed on)."""
+        self.public_ds = public_ds
+
     def receive_global(self, msg: GlobalModelUpdate):
-        self.model.load_state_dict(msg.model_state_dict)
+        """train.local_init:
+          global (report): overwrite the local model with the global weights.
+          digest         : keep the local model across rounds and distil the received
+                           global model's knowledge into it on the PUBLIC batch
+                           (FedMD/DS-FL 'digest' step). Touches no private data, so it
+                           costs no privacy budget. First round still loads the weights.
+        """
+        mode = self.cfg.train.get("local_init", "global")
+        self._n_received += 1
+        if mode == "global" or self._n_received == 1:
+            self.model.load_state_dict(msg.model_state_dict)
+            return
+        if mode != "digest":
+            raise ValueError(f"unknown train.local_init={mode}")
+        if self.public_ds is None:
+            raise RuntimeError("digest mode needs attach_public() first")
+        self.last_digest_loss = self._digest(msg.model_state_dict)
+
+    def _digest(self, global_state) -> float:
+        from server.fedkd import FedKDLoss
+        cfg, dev = self.cfg, self.device
+        if self._teacher is None:
+            self._teacher = build_model(cfg).to(dev)
+        self._teacher.load_state_dict(global_state)
+        self._teacher.eval()
+        amp = cfg.train.get("amp", False)
+        loader = DataLoader(self.public_ds, batch_size=cfg.fedkd.distill_batch_size, shuffle=True,
+                            num_workers=cfg.data.num_workers, pin_memory=dev.type == "cuda")
+        kd = FedKDLoss(cfg.fedkd.temperature)
+        opt = torch.optim.AdamW(trainable_params(self.model),
+                                lr=cfg.train.get("digest_lr", cfg.fedkd.distill_lr),
+                                weight_decay=cfg.train.weight_decay)
+        scaler = make_scaler(dev, amp)
+        train_mode(self.model)
+        losses = []
+        for _ in range(cfg.train.get("digest_epochs", 1)):
+            for x, _ in loader:
+                x = x.to(dev, non_blocking=True)
+                with torch.no_grad(), autocast(dev, amp):
+                    t = self._teacher(x).float()
+                with autocast(dev, amp):
+                    s = self.model(x)
+                loss = kd(s.float(), t)
+                opt.zero_grad(set_to_none=True)
+                scaler.scale(loss).backward()
+                scaler.step(opt)
+                scaler.update()
+                losses.append(loss.item())
+        return float(np.mean(losses)) if losses else None
 
     def epsilon(self) -> float:
         return self.privacy.epsilon() if self.privacy else float("inf")

@@ -49,6 +49,9 @@ train:                   # FR2 / Section 4.5
   weight_decay: 0.01
   augment: true
   convergence_patience: null   # stop early if global macro-F1 doesn't improve for N rounds
+  local_init: global     # global = report (nodes load global weights) | digest (keep local model,
+                         #   distil received global model on public batch) — TO DISCUSS
+  digest_epochs: 1
   amp: true              # fp16 autocast for NON-private compute only (distill, eval, baselines)
 
 dp:                      # FR2 / NFR1

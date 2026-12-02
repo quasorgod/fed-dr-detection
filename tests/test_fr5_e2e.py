@@ -31,3 +31,16 @@ def test_stops_before_exceeding_eps_max(cfg):
     s = FLOrchestrator(Experiment(_with(cfg, **{"train.rounds": 5, "dp.eps_max": 3.5}), "eps")).run()
     assert s["stop_reason"].startswith("eps_max")
     assert max(s["final_epsilon_per_node"].values()) <= 3.5
+
+
+def test_digest_mode_keeps_local_model_and_runs(cfg):
+    import torch
+    c = _with(cfg, **{"train.rounds": 2, "train.local_init": "digest"})
+    orch = FLOrchestrator(Experiment(c, "digest"))
+    node = orch.nodes[0]
+    s = orch.run()
+    assert s["rounds_completed"] == 2 and s["all_losses_finite"]
+    assert node.last_digest_loss is not None                       # digest ran in round 2
+    g = orch.server.model.state_dict()
+    assert any(not torch.equal(v, g[k]) for k, v in node.model.state_dict().items()
+               if v.is_floating_point())                           # local != global (kept)

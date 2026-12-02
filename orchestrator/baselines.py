@@ -76,7 +76,8 @@ def _weighted_average(updates):
 
 def run_fedavg(exp: Experiment) -> dict:
     """FedAvg (McMahan et al.) — nodes upload full weights each round."""
-    cfg = exp.variant_cfg(**{"dp.enabled": bool(exp.cfg.baselines.fedavg_dp)})
+    cfg = exp.variant_cfg(**{"dp.enabled": bool(exp.cfg.baselines.fedavg_dp),
+                             "train.local_init": "global"})  # FedAvg always loads the average
     dev = exp.device
     nodes = exp.make_nodes(cfg)
     global_model = build_model(cfg).to(dev)
