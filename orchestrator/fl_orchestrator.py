@@ -33,6 +33,7 @@ class FLOrchestrator:
         self.pcfg = AdaptivePrivacyConfig.from_cfg(self.cfg.dp)
         self.public_loader = exp.public_loader()
         self.test_loaders = exp.test_loaders()
+        self.monitor_loaders, self.monitor_split = exp.monitor_loaders()
         self.logger = RoundLogger(os.path.join(exp.run_dir, "rounds.csv"))
         # what a FedAvg node would upload: its full model
         self.fedavg_bytes = self.nodes[0].weight_update().payload_bytes()
@@ -45,7 +46,6 @@ class FLOrchestrator:
         print(f"[FL] {len(self.nodes)} nodes | {count_params(self.server.model) / 1e6:.2f}M params "
               f"| DP={dp} | FedLC={cfg.fedlc.enabled} | T={T}", flush=True)
         t_start = time.time()
-        metrics = None
         for t in range(T):
             sigma = self.pcfg.sigma(t) if dp else None
             if dp:
@@ -63,12 +63,12 @@ class FLOrchestrator:
                 node_stats[node.node_id] = node.local_train(sigma)
                 updates.append(node.compute_logits(self.public_loader))
             distill_loss = self.server.step(updates)
-            metrics = evaluate(self.server.model, self.test_loaders, exp.device,
-                               cfg.data.num_classes)
-            g = metrics["global"]
+            mon = evaluate(self.server.model, self.monitor_loaders, exp.device,
+                           cfg.data.num_classes)
+            g = mon["global"]
             uplink = max(u.payload_bytes() for u in updates)
             row = {
-                "round": t + 1, "sigma": sigma if dp else 0.0,
+                "round": t + 1, "split": self.monitor_split, "sigma": sigma if dp else 0.0,
                 "eps_max_node": max(s["epsilon"] for s in node_stats.values()) if dp else None,
                 **{f"eps_{k}": s["epsilon"] for k, s in node_stats.items() if dp},
                 **{f"loss_{k}": s["loss"] for k, s in node_stats.items()},
@@ -99,9 +99,9 @@ class FLOrchestrator:
                         break
 
         torch.save(self.server.model.state_dict(), os.path.join(exp.ckpt_dir, "global_final.pt"))
-        if metrics is None:
-            metrics = evaluate(self.server.model, self.test_loaders, exp.device,
-                               cfg.data.num_classes)
+        metrics = evaluate(self.server.model, self.test_loaders, exp.device, cfg.data.num_classes)
+        val_metrics = evaluate(self.server.model, self.monitor_loaders, exp.device,
+                               cfg.data.num_classes) if self.monitor_split == "val" else None
         summary = {
             "mode": "fedkd" + ("+fedlc" if cfg.fedlc.enabled else "") + ("+dp" if dp else ""),
             "stop_reason": stop_reason,
@@ -116,7 +116,11 @@ class FLOrchestrator:
             "setup_seconds": exp.setup_seconds,
             "peak_vram_gb": peak_vram_gb(exp.device),
             "heterogeneity": exp.het_metrics,
-            "metrics": metrics,
+            "dedup": exp.dedup_stats,
+            "public_batch_size": len(exp.public_ds),
+            "public_overlap_removed": exp.public_overlap_removed,
+            "metrics": metrics,          # TEST split, evaluated once
+            "val_metrics": val_metrics,
         }
         save_json(summary, os.path.join(exp.run_dir, "final_metrics.json"))
         plot_rounds(self.logger.rows, os.path.join(exp.run_dir, "curves.png"))

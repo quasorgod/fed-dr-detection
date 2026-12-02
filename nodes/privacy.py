@@ -63,6 +63,10 @@ class GradientPrivacyManager:
         self._psg = vmap(grad_and_value(loss_fn), in_dims=(None, 0, 0), randomness="different")
 
     def per_sample_grads(self, x, y):
+        # DP safety: BatchNorm must never use batch statistics (that would mix samples)
+        for mod in self.model.modules():
+            if isinstance(mod, torch.nn.modules.batchnorm._BatchNorm):
+                mod.eval()
         if self._psg is None:
             self._build()
         params = {k: p.detach() for k, p in self.model.named_parameters() if p.requires_grad}

@@ -18,7 +18,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
 
-from common.model import build_model, train_mode, trainable_params
+from common.model import all_trainable, build_model, train_mode, trainable_params
 from common.utils import autocast, make_scaler
 from orchestrator.messages import GlobalModelUpdate, LogitUpdate
 
@@ -104,6 +104,11 @@ class FedKDServer:
         return z
 
     def distill(self, targets: torch.Tensor) -> float:
+        # the server only ever sees public images -> may train the whole network
+        with all_trainable(self.model, self.cfg.fedkd.get("public_trains_all", False)):
+            return self._distill(targets)
+
+    def _distill(self, targets: torch.Tensor) -> float:
         cfg = self.cfg.fedkd
         train_mode(self.model)
         opt = torch.optim.AdamW(trainable_params(self.model), lr=cfg.distill_lr,

@@ -8,6 +8,7 @@ data:
   img_size: 64
   num_workers: 0
   public_size: 32
+  dedup: false           # synthetic discs all look alike
 model:
   name: mobilevit_xxs
   pretrained: false

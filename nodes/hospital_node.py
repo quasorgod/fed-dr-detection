@@ -12,7 +12,7 @@ from opacus.data_loader import DPDataLoader
 from torch.utils.data import DataLoader
 
 from common.data import ArrayDataset, build_transforms
-from common.model import build_model, train_mode, trainable_params
+from common.model import all_trainable, build_model, train_mode, trainable_params
 from common.utils import autocast, make_scaler
 from nodes.privacy import AdaptivePrivacyConfig, GradientPrivacyManager
 from orchestrator.messages import GlobalModelUpdate, LogitUpdate, WeightUpdate
@@ -81,6 +81,12 @@ class HospitalNode:
         loader = DataLoader(self.public_ds, batch_size=cfg.fedkd.distill_batch_size, shuffle=True,
                             num_workers=cfg.data.num_workers, pin_memory=dev.type == "cuda")
         kd = FedKDLoss(cfg.fedkd.temperature)
+        # public data only -> may update the whole network at no privacy cost
+        with all_trainable(self.model, cfg.fedkd.get("public_trains_all", False)):
+            return self._digest_loop(loader, kd, amp)
+
+    def _digest_loop(self, loader, kd, amp) -> float:
+        cfg, dev = self.cfg, self.device
         opt = torch.optim.AdamW(trainable_params(self.model),
                                 lr=cfg.train.get("digest_lr", cfg.fedkd.distill_lr),
                                 weight_decay=cfg.train.weight_decay)

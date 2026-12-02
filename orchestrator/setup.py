@@ -32,6 +32,14 @@ class Experiment:
 
         t0 = time.time()
         bank = load_train_bank(cfg)
+        self.dedup_stats = None
+        if cfg.data.get("dedup", False):
+            from common.data import ImageBank
+            from partitioning.dedup import dedup_labeled
+            keep, self.dedup_stats = dedup_labeled(bank.images, bank.labels,
+                                                   cfg.data.get("dedup_threshold", 10))
+            bank = ImageBank(bank.ids[keep], bank.images[keep], bank.labels[keep])
+            print(f"[dedup] {self.dedup_stats}", flush=True)
         self.parts, self.het_metrics = make_partitions(cfg, bank.ids, bank.labels,
                                                        os.path.join(self.run_dir, "partitions"))
         profiles = list(cfg.heterogeneity.profiles)
@@ -44,11 +52,20 @@ class Experiment:
                 "profile": prof,
                 "train_x": apply_profile_batch(bank.images[p["train"]], prof, cfg.heterogeneity),
                 "train_y": bank.labels[p["train"]],
+                "val_x": apply_profile_batch(bank.images[p["val"]], prof, cfg.heterogeneity),
+                "val_y": bank.labels[p["val"]],
                 "test_x": apply_profile_batch(bank.images[p["test"]], prof, cfg.heterogeneity),
                 "test_y": bank.labels[p["test"]],
             }
         pub = load_public_bank(cfg, bank)
-        self.public_ds = ArrayDataset(pub.images, None, build_transforms(False))
+        pub_images = pub.images
+        self.public_overlap_removed = 0
+        if cfg.data.get("dedup", False) and not cfg.data.synthetic:
+            from partitioning.dedup import drop_overlaps
+            keep = drop_overlaps(pub_images, bank.images, cfg.data.get("dedup_threshold", 10))
+            self.public_overlap_removed = int(len(pub_images) - len(keep))
+            pub_images = pub_images[keep]
+        self.public_ds = ArrayDataset(pub_images, None, build_transforms(False))
         self.setup_seconds = time.time() - t0
 
     def loader_kwargs(self):
@@ -58,11 +75,20 @@ class Experiment:
     def public_loader(self):
         return DataLoader(self.public_ds, batch_size=64, shuffle=False, **self.loader_kwargs())
 
-    def test_loaders(self):
+    def eval_loaders(self, split: str):
         tf = build_transforms(False)
-        return {nid: DataLoader(ArrayDataset(d["test_x"], d["test_y"], tf), batch_size=64,
+        return {nid: DataLoader(ArrayDataset(d[f"{split}_x"], d[f"{split}_y"], tf), batch_size=64,
                                 shuffle=False, **self.loader_kwargs())
-                for nid, d in self.node_data.items()}
+                for nid, d in self.node_data.items() if len(d[f"{split}_y"])}
+
+    def test_loaders(self):
+        return self.eval_loaders("test")
+
+    def monitor_loaders(self):
+        """Per-round / per-epoch monitoring + any tuning: validation split if present.
+        The test split is only evaluated once, at the end of a run."""
+        has_val = all(len(d["val_y"]) for d in self.node_data.values())
+        return self.eval_loaders("val" if has_val else "test"), ("val" if has_val else "test")
 
     def make_nodes(self, cfg=None):
         from nodes.hospital_node import HospitalNode

@@ -1,7 +1,7 @@
-# Default experiment config — every value here matches the Phase-2 report
-# (Sections 4.4, 4.5, 4.7, FR1–FR6, NFR1–NFR7) unless marked "NOT IN REPORT".
+# Improved design (default). Every change vs the Phase-2 report is marked [CHANGED]
+# and explained, with evidence, in CHANGES.md. configs/report_original.yaml = the report.
 seed: 42
-run_name: fedkd_dp_report
+run_name: fedkd_dp
 device: auto            # auto | cuda | cpu
 
 data:
@@ -14,15 +14,18 @@ data:
   synthetic_n: 200
   num_workers: 2
   # Public (unlabeled) batch used for FedKD logits + distillation.
-  # NOT IN REPORT (report only says "shared public batch"): we use the unlabeled
-  # APTOS test_images so FR1's 3,662-image split is untouched. 1000 imgs x 5 x fp32 = 20 KB.
+  # Report only says "shared public batch": we use unlabeled APTOS test_images
+  # (no labels used, never evaluated on). 1000 imgs x 5 x fp32 = 20 KB/round.
   public_source: aptos_test   # aptos_test | carve_from_train
   public_size: 1000
+  dedup: true            # [CHANGED] drop near-duplicate photos (perceptual hash) before splitting
+  dedup_threshold: 10    # max differing bits of a 256-bit dHash to call two photos duplicates
 
 partition:               # FR1
   num_nodes: 3
   alpha: 0.5
-  test_size: 0.2
+  test_size: 0.2         # final numbers only, evaluated once
+  val_size: 0.1          # [CHANGED] per-round monitoring + all tuning
   file: null             # path to an existing partition_assignments.json to reuse
   out_dir: data/partitions
 
@@ -37,9 +40,10 @@ heterogeneity:           # Section 2 scope freeze: per-node feature skew
 model:                   # Section 4.5
   name: mobilevit_s
   pretrained: true
-  norm: groupnorm        # groupnorm | frozen_bn (keep pretrained BN in eval mode; also DP-safe) — TO DISCUSS
+  norm: frozen_bn        # [CHANGED] frozen pretrained BatchNorm (DP-safe) | groupnorm
   max_groups: 32         # only for norm=groupnorm
-  trainable: all         # NOT IN REPORT knob. all = report. head | final | last_stage | last_two_stages
+  trainable: final       # [CHANGED] params updated on PRIVATE data under DP: all | head | final |
+                         #   last_stage | last_two_stages (public-data steps may train all, see fedkd)
 
 train:                   # FR2 / Section 4.5
   rounds: 20             # T
@@ -49,34 +53,36 @@ train:                   # FR2 / Section 4.5
   weight_decay: 0.01
   augment: true
   convergence_patience: null   # stop early if global macro-F1 doesn't improve for N rounds
-  local_init: global     # global = report (nodes load global weights) | digest (keep local model,
-                         #   distil received global model on public batch) — TO DISCUSS
+  local_init: digest     # [CHANGED] digest: keep local model, distil the received global model on
+                         #   the public batch (FedMD/DS-FL) | global: overwrite with global weights
   digest_epochs: 1
   amp: true              # fp16 autocast for NON-private compute only (distill, eval, baselines)
 
 dp:                      # FR2 / NFR1
   enabled: true
   max_grad_norm: 1.0     # C
-  sigma0: 1.5
+  sigma0: 2.0            # [CHANGED] report 1.5
   lam: 0.07
-  sigma_min: null        # NOT IN REPORT. null = pure report schedule
+  sigma_min: 1.5         # [CHANGED] noise floor; report schedule decays to 0.40 -> eps ~35
   delta: 1.0e-5
   eps_max: 10.0
   microbatch: 16         # per-sample-grad chunk size (memory knob only)
-  batch_size: null       # NOT IN REPORT knob. expected DP batch; null = train.batch_size (16, report)
+  batch_size: 64         # [CHANGED] expected DP batch (report 16: noise ~200x the clipped signal)
 
 fedkd:                   # FR3
   temperature: 3.0       # NOT IN REPORT (KD temperature T, standard value)
-  distill_epochs: 2      # NOT IN REPORT
-  distill_lr: 1.0e-4     # NOT IN REPORT
+  distill_epochs: 5
+  distill_lr: 3.0e-4
   distill_batch_size: 32
-  aggregate_space: logits   # logits = report formula z̄=Σ(n_k/n)z_k | probs (FedDF-style) — TO DISCUSS
-  node_weighting: samples   # samples = report | class_counts (per-class votes) — TO DISCUSS
+  aggregate_space: probs        # [CHANGED] probs (FedDF-style) | logits (report: z̄=Σ(n_k/n)z_k)
+  node_weighting: class_counts  # [CHANGED] per-class votes weighted by n_kc | samples (report)
+  public_trains_all: true       # [CHANGED] steps on PUBLIC data (server distil, node digest)
+                                #   update the whole network; private-data DP steps don't
 
 fedlc:                   # FR4
   enabled: true
-  tau: 1.0
-  prior_source: predictions   # predictions (no extra info leaves nodes) | class_counts
+  tau: 0.5                    # [CHANGED] report 1.0 over-corrects toward rare classes
+  prior_source: class_counts  # [CHANGED] label counts, as in Zhang et al. 2022 (5 ints/node)
 
 baselines:               # FR6
   centralized_epochs: 15

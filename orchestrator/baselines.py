@@ -32,6 +32,7 @@ def run_centralized(exp: Experiment) -> dict:
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=E * len(loader))
     logger = RoundLogger(os.path.join(exp.run_dir, "rounds.csv"))
     tests = exp.test_loaders()
+    mons, split = exp.monitor_loaders()
     t_start = time.time()
     for ep in range(E):
         t0 = time.time()
@@ -47,8 +48,8 @@ def run_centralized(exp: Experiment) -> dict:
             scaler.update()
             sched.step()
             losses.append(loss.item())
-        m = evaluate(model, tests, dev, cfg.data.num_classes)["global"]
-        logger.log({"round": ep + 1, "loss": float(np.mean(losses)), "acc": m["accuracy"],
+        m = evaluate(model, mons, dev, cfg.data.num_classes)["global"]
+        logger.log({"round": ep + 1, "split": split, "loss": float(np.mean(losses)), "acc": m["accuracy"],
                     "macro_f1": m["macro_f1"], "qwk": m["qwk"],
                     "referable_acc": m["referable_accuracy"], "round_seconds": time.time() - t0})
     metrics = evaluate(model, tests, dev, cfg.data.num_classes)
@@ -82,6 +83,7 @@ def run_fedavg(exp: Experiment) -> dict:
     nodes = exp.make_nodes(cfg)
     global_model = build_model(cfg).to(dev)
     tests = exp.test_loaders()
+    mons, split = exp.monitor_loaders()
     logger = RoundLogger(os.path.join(exp.run_dir, "rounds.csv"))
     from nodes.privacy import AdaptivePrivacyConfig
     pcfg = AdaptivePrivacyConfig.from_cfg(cfg.dp)
@@ -100,8 +102,8 @@ def run_fedavg(exp: Experiment) -> dict:
             losses[node.node_id] = node.local_train(sigma)["loss"]
             updates.append(node.weight_update())
         global_model.load_state_dict(_weighted_average(updates))
-        m = evaluate(global_model, tests, dev, cfg.data.num_classes)["global"]
-        logger.log({"round": t + 1, **{f"loss_{k}": v for k, v in losses.items()},
+        m = evaluate(global_model, mons, dev, cfg.data.num_classes)["global"]
+        logger.log({"round": t + 1, "split": split, **{f"loss_{k}": v for k, v in losses.items()},
                     "acc": m["accuracy"], "macro_f1": m["macro_f1"], "qwk": m["qwk"],
                     "referable_acc": m["referable_accuracy"],
                     "uplink_bytes_per_node": max(u.payload_bytes() for u in updates),

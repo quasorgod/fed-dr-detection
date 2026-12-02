@@ -57,6 +57,11 @@ bytes sent, time, VRAM), `final_metrics.json`, `curves.png`, `confusion_matrix.p
 `partitions/partition_assignments.json`, `partitions/heterogeneity_metrics.json`,
 `config_used.yaml`. Checkpoints go to `checkpoints/<run>/round_{t}.pt` and `global_final.pt`.
 
+## Design changes vs the report
+
+See **CHANGES.md** for every deviation from the Phase-2 report, with the reason and the
+measured evidence. `configs/report_original.yaml` reproduces the report exactly.
+
 ## Implementation notes
 
 - **DP-SGD engine.** MobileViT folds image patches into the batch dimension inside its transformer

@@ -29,10 +29,22 @@ def stratified_split(idx: np.ndarray, labels: np.ndarray, test_size: float, seed
     y = labels[idx]
     cls, cnt = np.unique(y, return_counts=True)
     rare = np.isin(y, cls[cnt < 2])
-    tr, te = train_test_split(
-        idx[~rare], test_size=test_size, random_state=seed, stratify=y[~rare]
-    )
+    try:
+        tr, te = train_test_split(idx[~rare], test_size=test_size, random_state=seed,
+                                  stratify=y[~rare])
+    except ValueError:  # too few samples to stratify (tiny smoke datasets)
+        tr, te = train_test_split(idx[~rare], test_size=test_size, random_state=seed)
     return np.sort(np.concatenate([tr, idx[rare]])), np.sort(te)
+
+
+def split_node(idx: np.ndarray, labels: np.ndarray, test_size: float, val_size: float, seed: int):
+    """train / val / test. test_size and val_size are fractions of the node's data.
+    val is used for ALL tuning and per-round monitoring; test only for final numbers."""
+    rest, te = stratified_split(idx, labels, test_size, seed)
+    if not val_size:
+        return rest, np.array([], dtype=np.int64), te
+    tr, va = stratified_split(rest, labels, val_size / (1 - test_size), seed + 1)
+    return tr, va, te
 
 
 def heterogeneity_metrics(labels: np.ndarray, node_idx, num_classes: int):
@@ -53,33 +65,35 @@ def heterogeneity_metrics(labels: np.ndarray, node_idx, num_classes: int):
 
 
 def make_partitions(cfg, ids: np.ndarray, labels: np.ndarray, out_dir: str | None = None):
-    """Returns {node_id: {"train": idx, "test": idx}} as index arrays into the bank,
-    and writes partition_assignments.json + heterogeneity_metrics.json."""
+    """Returns {node_id: {"train": idx, "val": idx, "test": idx}} as index arrays into
+    the bank, and writes partition_assignments.json + heterogeneity_metrics.json."""
     pc = cfg.partition
+    val_size = pc.get("val_size", 0.0) or 0.0
     id_to_idx = {s: i for i, s in enumerate(ids)}
     if pc.file:  # reuse Phase-1 assignments
         raw = load_json(pc.file)
         parts = {}
         for node, v in raw.items():
             if isinstance(v, dict):
-                parts[node] = {s: np.array([id_to_idx[i] for i in v[s]]) for s in ("train", "test")}
+                parts[node] = {s: np.array([id_to_idx[i] for i in v.get(s, []) if i in id_to_idx],
+                                           dtype=np.int64) for s in ("train", "val", "test")}
             else:  # plain list of ids -> split here
-                ix = np.array([id_to_idx[i] for i in v])
-                tr, te = stratified_split(ix, labels, pc.test_size, cfg.seed)
-                parts[node] = {"train": tr, "test": te}
+                ix = np.array([id_to_idx[i] for i in v if i in id_to_idx])
+                tr, va, te = split_node(ix, labels, pc.test_size, val_size, cfg.seed)
+                parts[node] = {"train": tr, "val": va, "test": te}
     else:
         node_idx = dirichlet_partition(labels, pc.num_nodes, pc.alpha, cfg.seed)
         parts = {}
         for k, ix in enumerate(node_idx):
-            tr, te = stratified_split(ix, labels, pc.test_size, cfg.seed)
-            parts[f"node_{k + 1}"] = {"train": tr, "test": te}
+            tr, va, te = split_node(ix, labels, pc.test_size, val_size, cfg.seed)
+            parts[f"node_{k + 1}"] = {"train": tr, "val": va, "test": te}
 
-    all_nodes = [np.concatenate([p["train"], p["test"]]) for p in parts.values()]
+    all_nodes = [np.concatenate([p["train"], p["val"], p["test"]]) for p in parts.values()]
     metrics = heterogeneity_metrics(labels, all_nodes, cfg.data.num_classes)
     out_dir = out_dir or pc.out_dir
     os.makedirs(out_dir, exist_ok=True)
     save_json(
-        {n: {s: ids[p[s]].tolist() for s in ("train", "test")} for n, p in parts.items()},
+        {n: {s: ids[p[s]].tolist() for s in ("train", "val", "test")} for n, p in parts.items()},
         os.path.join(out_dir, "partition_assignments.json"),
     )
     save_json(metrics, os.path.join(out_dir, "heterogeneity_metrics.json"))

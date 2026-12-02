@@ -162,7 +162,7 @@ def apply_profile(img: np.ndarray, profile: str, h) -> np.ndarray:
 
 
 def apply_profile_batch(imgs: np.ndarray, profile: str, h) -> np.ndarray:
-    if profile == "clean":
+    if profile == "clean" or len(imgs) == 0:
         return imgs
     return np.stack([apply_profile(im, profile, h) for im in imgs])
 

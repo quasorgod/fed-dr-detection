@@ -77,6 +77,25 @@ def train_mode(m: nn.Module) -> nn.Module:
     return m
 
 
+class all_trainable:
+    """Context manager: temporarily make every parameter trainable (for steps on
+    PUBLIC data only, e.g. distillation), then restore the previous flags."""
+
+    def __init__(self, m: nn.Module, enabled: bool = True):
+        self.m, self.enabled = m, enabled
+
+    def __enter__(self):
+        self.prev = [p.requires_grad for p in self.m.parameters()]
+        if self.enabled:
+            for p in self.m.parameters():
+                p.requires_grad = True
+        return self.m
+
+    def __exit__(self, *a):
+        for p, r in zip(self.m.parameters(), self.prev):
+            p.requires_grad = r
+
+
 def count_params(m: nn.Module, trainable_only: bool = False) -> int:
     return sum(p.numel() for p in m.parameters() if p.requires_grad or not trainable_only)
 

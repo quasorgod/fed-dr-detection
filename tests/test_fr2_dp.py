@@ -11,6 +11,15 @@ from common.model import build_model
 from nodes.privacy import AdaptivePrivacyConfig, GradientPrivacyManager
 
 
+def _cfg_with(cfg, **kv):
+    from common.config import _to_cfg, set_dotted
+    import copy
+    d = copy.deepcopy(dict(cfg))
+    for k, v in kv.items():
+        set_dotted(d, k, v)
+    return _to_cfg(d)
+
+
 def tiny_net():
     return nn.Sequential(nn.Conv2d(3, 8, 3, padding=1), nn.GroupNorm(4, 8), nn.SiLU(),
                          nn.AdaptiveAvgPool2d(1), nn.Flatten(), nn.Linear(8, 5))
@@ -27,7 +36,7 @@ def test_sigma_schedule_matches_report():
 @pytest.mark.parametrize("kind", ["tiny", "mobilevit"])
 def test_per_sample_grads_exact(cfg, kind):
     torch.manual_seed(0)
-    model = tiny_net() if kind == "tiny" else build_model(cfg)
+    model = tiny_net() if kind == "tiny" else build_model(_cfg_with(cfg, **{"model.trainable": "all"}))
     model.eval()
     x, y = torch.randn(3, 3, 64, 64), torch.tensor([0, 2, 4])
     psg, losses = GradientPrivacyManager(model, AdaptivePrivacyConfig()).per_sample_grads(x, y)
@@ -35,7 +44,8 @@ def test_per_sample_grads_exact(cfg, kind):
         model.zero_grad()
         F.cross_entropy(model(x[i:i + 1]), y[i:i + 1]).backward()
         for k, p in model.named_parameters():
-            assert torch.allclose(psg[k][i], p.grad, atol=1e-5), k
+            if p.requires_grad:
+                assert torch.allclose(psg[k][i], p.grad, atol=1e-5), k
 
 
 def test_clipping_bounds_update():
@@ -117,11 +127,7 @@ def test_partial_trainable_dp_only_updates_unfrozen(cfg):
 
 
 def _frozen_bn_cfg(cfg):
-    from common.config import _to_cfg, set_dotted
-    import copy
-    d = copy.deepcopy(dict(cfg))
-    set_dotted(d, "model.norm", "frozen_bn")
-    return _to_cfg(d)
+    return _cfg_with(cfg, **{"model.norm": "frozen_bn", "model.trainable": "all"})
 
 
 def test_frozen_bn_per_sample_grads_exact_and_stats_fixed(cfg):
@@ -137,6 +143,20 @@ def test_frozen_bn_per_sample_grads_exact_and_stats_fixed(cfg):
         model.zero_grad()
         F.cross_entropy(model(x[i:i + 1]), y[i:i + 1]).backward()
         for k, p in model.named_parameters():
-            assert torch.allclose(psg[k][i], p.grad, atol=1e-5), k
+            if p.requires_grad:
+                assert torch.allclose(psg[k][i], p.grad, atol=1e-5), k
     model(x)  # forward in "train" mode must not touch running stats
     assert all(torch.equal(v, model.state_dict()[k]) for k, v in stats.items())
+
+
+def test_all_trainable_context_restores_flags(cfg):
+    from common.config import _to_cfg, set_dotted
+    from common.model import all_trainable
+    import copy
+    d = copy.deepcopy(dict(cfg))
+    set_dotted(d, "model.trainable", "head")
+    m = build_model(_to_cfg(d))
+    before = [p.requires_grad for p in m.parameters()]
+    with all_trainable(m):
+        assert all(p.requires_grad for p in m.parameters())
+    assert [p.requires_grad for p in m.parameters()] == before and not all(before)
