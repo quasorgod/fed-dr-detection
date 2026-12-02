@@ -67,6 +67,8 @@ fedkd:                   # FR3
   distill_epochs: 2      # NOT IN REPORT
   distill_lr: 1.0e-4     # NOT IN REPORT
   distill_batch_size: 32
+  aggregate_space: logits   # logits = report formula z̄=Σ(n_k/n)z_k | probs (FedDF-style) — TO DISCUSS
+  node_weighting: samples   # samples = report | class_counts (per-class votes) — TO DISCUSS
 
 fedlc:                   # FR4
   enabled: true

@@ -37,3 +37,16 @@ def test_kd_loss_zero_when_matched():
     z = torch.randn(8, 5)
     assert FedKDLoss(3.0)(z, z).abs() < 1e-6
     assert FedKDLoss(3.0)(z, -z) > 0
+
+
+def test_class_aware_probability_aggregation_no_veto():
+    # node A saw Mild (class 1), node B never did and gives it a huge negative logit
+    zA = torch.tensor([[0.0, 3.0, 0.0, 0.0, 0.0]])
+    zB = torch.tensor([[0.0, -30.0, 0.0, 0.0, 0.0]])
+    uA = LogitUpdate("A", zA, 100, [50, 50, 0, 0, 0])
+    uB = LogitUpdate("B", zB, 300, [300, 0, 0, 0, 0])
+    assert fedkd_aggregate([uA, uB]).argmax(1).item() != 1            # report formula: vetoed
+    z = fedkd_aggregate([uA, uB], space="probs", weighting="class_counts")
+    assert z.argmax(1).item() == 1                                     # Mild survives
+    assert torch.allclose(fedkd_aggregate([uA, uB], "logits", "samples"),
+                          0.25 * zA + 0.75 * zB)                       # default unchanged

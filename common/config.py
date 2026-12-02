@@ -46,8 +46,19 @@ def load_config(path: str, overrides: list[str] | None = None) -> Cfg:
         d = _merge(load_config(os.path.join(os.path.dirname(path), base)), d)
     for ov in overrides or []:
         key, _, val = ov.partition("=")
-        set_dotted(d, key.strip(), yaml.safe_load(val))
+        set_dotted(d, key.strip(), _parse_value(val))
     return _to_cfg(d)
+
+
+def _parse_value(val: str):
+    """YAML-parse a CLI value; also accept 3e-4 style floats (YAML 1.1 reads them as str)."""
+    v = yaml.safe_load(val)
+    if isinstance(v, str):
+        try:
+            return float(v)
+        except ValueError:
+            pass
+    return v
 
 
 def set_dotted(d: dict, key: str, val: Any):

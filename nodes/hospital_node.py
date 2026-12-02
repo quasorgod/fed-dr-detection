@@ -89,7 +89,9 @@ class HospitalNode:
         self.model.eval()
         with autocast(self.device, self.cfg.train.get("amp", False)):
             out = torch.cat([self.model(x.to(self.device)).float().cpu() for x, _ in public_loader])
-        cc = self.class_counts if self.cfg.fedlc.prior_source == "class_counts" else None
+        need = (self.cfg.fedlc.prior_source == "class_counts"
+                or self.cfg.fedkd.get("node_weighting") == "class_counts")
+        cc = self.class_counts if need else None
         return LogitUpdate(self.node_id, out, self.n_train, cc)
 
     def weight_update(self) -> WeightUpdate:          # FedAvg baseline only

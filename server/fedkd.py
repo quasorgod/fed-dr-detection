@@ -34,9 +34,30 @@ class FedKDLoss(nn.Module):
                         F.softmax(teacher_logits / T, 1), reduction="batchmean") * T * T
 
 
-def fedkd_aggregate(updates: list[LogitUpdate]) -> torch.Tensor:
-    n = sum(u.sample_count for u in updates)
-    return sum((u.sample_count / n) * u.logits.float() for u in updates)
+def fedkd_aggregate(updates: list[LogitUpdate], space: str = "logits", weighting: str = "samples",
+                    temperature: float = 1.0) -> torch.Tensor:
+    """Combine node outputs on the public batch into one teacher (returned as logits).
+
+    space="logits", weighting="samples": z̄ = Σ (n_k/n) z_k          (report FR3 formula)
+    space="probs"                       : average softmax(z_k/T), return T·log(p̄)
+                                          (FedDF-style ensemble; one node can't veto a class
+                                          with a huge negative logit)
+    weighting="class_counts"            : node k's vote on class c is weighted by n_kc, its
+                                          number of training images of class c (needs counts)
+    """
+    C = updates[0].logits.shape[1]
+    if weighting == "class_counts" and all(u.class_counts for u in updates):
+        cnt = torch.tensor([u.class_counts for u in updates], dtype=torch.float32) + 1e-3  # [K,C]
+        w = (cnt / cnt.sum(0, keepdim=True))[:, None, :]                                  # [K,1,C]
+    else:
+        n = sum(u.sample_count for u in updates)
+        w = torch.tensor([u.sample_count / n for u in updates]).view(-1, 1, 1).expand(-1, 1, C)
+    Z = torch.stack([u.logits.float() for u in updates])                                  # [K,P,C]
+    if space == "probs":
+        p = (w * F.softmax(Z / temperature, -1)).sum(0)
+        p = p / p.sum(1, keepdim=True)
+        return temperature * torch.log(p.clamp_min(1e-8))
+    return (w * Z).sum(0)
 
 
 def class_prior(updates: list[LogitUpdate], z_bar: torch.Tensor, source: str, num_classes: int):
@@ -66,7 +87,9 @@ class FedKDServer:
         return GlobalModelUpdate(self.round, sd, epsilon_spent)
 
     def aggregate(self, updates: list[LogitUpdate]) -> torch.Tensor:
-        z_bar = fedkd_aggregate(updates)
+        fk = self.cfg.fedkd
+        z_bar = fedkd_aggregate(updates, fk.get("aggregate_space", "logits"),
+                                fk.get("node_weighting", "samples"), fk.temperature)
         info = {"prior": None}
         if self.cfg.fedlc.enabled:
             prior = class_prior(updates, z_bar, self.cfg.fedlc.prior_source,
