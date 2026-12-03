@@ -111,6 +111,29 @@ images; server distillation 5 epochs at lr 3e-4.
   first. Next steps: class-balanced local loss or a mild FedLC (τ ≈ 0.25) on top of class-aware
   voting; multiple seeds.
 
+## Seeds + rebalancing (Kaggle version 5, test split)
+
+| Run | Acc | Macro-F1 | QWK | Referable acc | ε |
+|---|---|---|---|---|---|
+| Final config, seed 42 (re-run) | 0.765 | 0.410 | 0.797 | 0.897 | 8.95 |
+| Final config, seed 1 | 0.615 | 0.340 | 0.720 | 0.895 | 8.95 |
+| Final config, seed 2 | 0.778 | 0.432 | 0.823 | 0.915 | 5.63 |
+| **Mean ± std (3 seeds)** | **0.719 ± 0.074** | 0.394 ± 0.039 | 0.780 ± 0.044 | **0.903 ± 0.009** | ≤ 8.95 |
+| + FedLC τ = 0.25 (seed 42) | 0.764 | 0.449 | 0.837 | 0.907 | 8.95 |
+
+Findings:
+- **5-class accuracy is unstable across seeds** (0.62–0.78). Seed 42 re-run gave 0.765 vs
+  0.793 in version 4, so GPU/sampling nondeterminism alone moves it by ~3 points. The
+  last-round global model can land in a bad spot. Referable-DR accuracy is stable at ~0.90.
+- **Post-hoc logit adjustment did not help** (mean macro-F1 0.394 → 0.395, accuracy down):
+  τ chosen on val does not transfer to test, given the tiny val counts for Mild/Severe.
+  It is kept in the code but should not be claimed as an improvement.
+- **FedLC τ = 0.25 helps slightly** (macro-F1 +0.04, QWK +0.04 vs the same seed); needs
+  confirmation over seeds.
+- Next fix: keep the global model from the **best round on val** (standard model
+  selection; test untouched) instead of the last round, which should remove the bad-snapshot
+  variance. Then re-run 3 seeds.
+
 ## Unchanged from the report
 
 MobileViT-S (timm, ImageNet-pretrained); APTOS 2019; 3 nodes with Dirichlet(α = 0.5)
