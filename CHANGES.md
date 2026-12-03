@@ -187,3 +187,23 @@ gradient-inversion attack test.
 - The ≥ 90% five-class accuracy target is above what this backbone reaches even centralized
   and without privacy (83.8%). Referable-DR accuracy (92% centralized) and QWK are the
   better-matched metrics for the paper.
+
+## Paper runs (Kaggle v10)
+
+All on the final configuration (FedLC τ = 0.25, best-val-round selection). Test set, `metrics.global`.
+
+| Run | Seeds | Acc. | Macro-F1 | QWK | Referral | ε |
+|---|---|---|---|---|---|---|
+| FedKD + DP (ours, v8) | 42, 1, 2 | 0.804 ± 0.021 | 0.499 ± 0.045 | 0.862 ± 0.034 | 0.914 ± 0.004 | ≤ 8.95 |
+| FedAvg + DP (`baselines.fedavg_dp=true`) | 42 | 0.795 | 0.472 | 0.839 | 0.916 | 8.95 |
+| FedAvg | 42, 1, 2 | 0.829 ± 0.013 | 0.603 ± 0.027 | 0.883 ± 0.010 | 0.930 ± 0.009 | – |
+| Centralized | 42, 1, 2 | 0.861 ± 0.021 | 0.713 ± 0.041 | 0.922 ± 0.028 | 0.939 ± 0.008 | – |
+
+Budget sweep (seed 42, `dp.eps_max` = 2/4/6/10, ε actually spent): 1.55 → 0.797 acc / 0.851 QWK; 3.88 → 0.810 / 0.861; 5.99 → 0.805 / 0.876; 8.95 → 0.801 / 0.864. Accuracy saturates near ε ≈ 4.
+
+Ablations (seed 42, ours = 0.801 / 0.493 / 0.864 / 0.908):
+- no EyePACS pretraining (`model.init_checkpoint=null`): 0.551 / 0.255 / 0.380 / 0.681
+- no FedLC (`fedlc.enabled=false`): 0.797 / 0.459 / 0.851 / 0.903
+- sample-weighted logit averaging (`fedkd.aggregate_space=logits fedkd.node_weighting=samples`): 0.805 / 0.543 / 0.844 / 0.918. Higher macro-F1 (Mild recall 0.29) but lower QWK; vote kept because selection is by QWK.
+
+GIA (max SSIM over 3 targets): FedKD logits 0.016, FedAvg gradients 0.010, DP gradients 0.009; small-CNN control 0.933 raw → 0.004 with DP.

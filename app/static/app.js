@@ -245,7 +245,7 @@ async function loadFederation() {
     <div class="band">
       <h2>Compared with the alternatives</h2><p class="lede">Same patients and test set. Sharing everything is the upper bound; our method gets close without moving any images.</p>
       <table class="cmp" style="margin-top:16px"><thead><tr><th>Method</th><th class="num">Accuracy</th><th class="num">QWK</th><th class="num">Referral acc.</th><th class="num">ε</th></tr></thead><tbody>
-      ${d.comparison.map((c, i) => `<tr class="${i === 0 ? "ours" : ""}"><td>${esc(c.name)}${c.mode === "centralized" ? `<span class="note">Not allowed in practice: pools all images</span>` : c.mode === "fedavg" ? `<span class="note">Sends 19.8 MB of weights per round</span>` : ""}</td>
+      ${d.comparison.map((c, i) => `<tr class="${i === 0 ? "ours" : ""}"><td>${esc(c.name)}${c.mode === "centralized" ? `<span class="note">Not allowed in practice: pools all images</span>` : c.mode === "fedavg" ? `<span class="note">Sends 19.8 MB of weights per round</span>` : c.mode === "fedavg+dp" ? `<span class="note">Same privacy noise, but sends 19.8 MB of weights per round</span>` : ""}</td>
         <td class="num">${pct(c.accuracy, 1)}</td><td class="num">${c.qwk?.toFixed(3) ?? "—"}</td><td class="num">${pct(c.referable_accuracy, 1)}</td><td class="num">${c.epsilon ? c.epsilon.toFixed(1) : "none"}</td></tr>`).join("")}
       </tbody></table>
     </div>

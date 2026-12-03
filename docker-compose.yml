@@ -1,0 +1,13 @@
+# Hospital install: docker compose up -d  ->  open http://localhost:8000
+services:
+  retinanode:
+    build: .
+    image: retinanode:latest
+    ports: ["127.0.0.1:8000:7860"]   # reachable from this PC only
+    environment:
+      FEDDR_HOSPITAL: "Hospital node 1"
+      FEDDR_NODE: "node_1"
+    volumes: ["retinanode_data:/home/user/app_data"]   # screenings survive restarts
+    restart: unless-stopped
+volumes:
+  retinanode_data:

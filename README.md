@@ -92,3 +92,17 @@ FEDDR_CHECKPOINT=checkpoints/global_final.pt FEDDR_HOSPITAL="Hospital 1" python 
 - **Federated training / Privacy**: this node's training stats, rounds, comparison with baselines, payload size and the gradient-inversion test. These pages read `app/data/federation.json`, built by `python -m app.build_dashboard --main results/<run> ...`.
 
 With no checkpoint the app runs in demo mode with untrained weights, and it says so in the sidebar.
+
+## Deployment
+
+The deployed app runs the trained model with **onnxruntime, no PyTorch** (~230 MB RAM, ~0.1 s per photo on CPU). `checkpoints/global_final.onnx` is exported from `global_final.pt` with `python scripts/export_onnx.py`; Grad-CAM is computed in closed form (avg-pool + linear head), and `tests/test_onnx_grader.py` checks it matches the PyTorch grader.
+
+**Public demo (Render, free, no card).** Push this repo to GitHub, then on render.com: *New → Blueprint →* pick the repo. `render.yaml` creates a free Docker web service with the "do not upload patient data" banner. Free services sleep after 15 min idle (first request then takes ~1 min) and uploads are wiped on restart.
+
+**Hospital PC (offline, Docker).** Screenings are kept in a Docker volume and the app listens on this PC only.
+
+```bash
+docker compose up -d --build                # then open http://localhost:8000
+```
+
+Without Docker: `python -m venv .venv && .venv/bin/pip install -r requirements-deploy.txt && .venv/bin/python -m app.server`.

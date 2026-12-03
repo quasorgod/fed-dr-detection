@@ -1,0 +1,8 @@
+*
+!app/
+!common/__init__.py
+!common/preprocess.py
+!checkpoints/global_final.onnx
+!checkpoints/global_final_fc.npy
+!requirements-deploy.txt
+**/__pycache__

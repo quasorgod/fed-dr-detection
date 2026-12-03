@@ -9,3 +9,5 @@ opencv-python-headless
 matplotlib
 pyyaml
 pytest
+onnx
+onnxruntime

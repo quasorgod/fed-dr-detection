@@ -1,0 +1,12 @@
+# Render Blueprint: public research demo on the free plan (New -> Blueprint -> pick this repo)
+services:
+  - type: web
+    name: retinanode
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/info
+    envVars:
+      - key: FEDDR_DEMO
+        value: "1"
+      - key: FEDDR_HOSPITAL
+        value: Public demo

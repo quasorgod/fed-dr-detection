@@ -5,8 +5,11 @@ data/*
 !data/.gitkeep
 checkpoints/*
 !checkpoints/.gitkeep
+!checkpoints/global_final.onnx
+!checkpoints/global_final_fc.npy
 results/*
 !results/.gitkeep
 *.zip
 .ipynb_checkpoints/
 app_data/
+.venv/

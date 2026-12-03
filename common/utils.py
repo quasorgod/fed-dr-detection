@@ -9,7 +9,7 @@ import time
 import numpy as np
 import torch
 
-CLASS_NAMES = ["No DR", "Mild", "Moderate", "Severe", "Proliferative"]
+from common.preprocess import CLASS_NAMES  # noqa: E402,F401
 
 
 def seed_everything(seed: int):

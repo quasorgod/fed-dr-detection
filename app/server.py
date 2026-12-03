@@ -20,22 +20,40 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.inference import REFER_FROM, Grader
+from app.imaging import REFER_FROM
 from app.store import Store
-from common.utils import CLASS_NAMES
+from common.preprocess import CLASS_NAMES
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CKPT = os.environ.get("FEDDR_CHECKPOINT", "checkpoints/global_final.pt")
 DATA = os.environ.get("FEDDR_DATA", "app_data")
 HOSPITAL = os.environ.get("FEDDR_HOSPITAL", "Hospital node 1")
 NODE = os.environ.get("FEDDR_NODE", "node_1")
+DEMO = os.environ.get("FEDDR_DEMO", "") == "1"  # public demo: warn users, data is not kept
 FED_JSON = os.environ.get("FEDDR_DASHBOARD", os.path.join(HERE, "data", "federation.json"))
 MAX_BYTES = 25 * 1024 * 1024
 
 app = FastAPI(title="RetinaNode", docs_url=None, redoc_url=None)
-grader = Grader(CKPT)
+
+
+def _make_grader():
+    """onnx (no PyTorch, ~100 MB RAM) when available, else the PyTorch grader."""
+    onnx_path = os.environ.get("FEDDR_ONNX", os.path.splitext(CKPT)[0] + ".onnx")
+    backend = os.environ.get("FEDDR_BACKEND", "auto")
+    if backend in ("auto", "onnx") and os.path.exists(onnx_path):
+        try:
+            from app.onnx_grader import OnnxGrader
+            return OnnxGrader(onnx_path)
+        except ImportError:
+            if backend == "onnx":
+                raise
+    from app.inference import Grader
+    return Grader(CKPT)
+
+
+grader = _make_grader()
 store = Store(DATA)
-MODEL_VERSION = (os.path.basename(os.path.dirname(CKPT)) + "/" + os.path.basename(CKPT)
+MODEL_VERSION = (os.path.basename(os.path.dirname(grader.checkpoint)) + "/" + os.path.basename(grader.checkpoint)
                  if grader.checkpoint else "untrained demo weights")
 
 
@@ -174,10 +192,17 @@ app.mount("/static", StaticFiles(directory=os.path.join(HERE, "static")), name="
 @app.get("/", response_class=HTMLResponse)
 def index():
     with open(os.path.join(HERE, "static", "index.html")) as f:
-        return f.read()
+        page = f.read()
+    if DEMO:
+        banner = ('<div style="background:#FFF4D6;color:#5A4300;padding:8px 16px;font:14px/1.4 sans-serif;'
+                  'text-align:center;border-bottom:1px solid #E8D49A">Public research demo. Do not upload real '
+                  'patient photos. Uploads are visible to other visitors and deleted when the demo restarts. '
+                  'Not a medical device.</div>')
+        page = page.replace("<body>", "<body>" + banner, 1)
+    return page
 
 
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host=os.environ.get("FEDDR_HOST", "127.0.0.1"),
-                port=int(os.environ.get("FEDDR_PORT", "8000")))
+                port=int(os.environ.get("PORT") or os.environ.get("FEDDR_PORT", "8000")))  # PORT: set by Render

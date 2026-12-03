@@ -1,6 +1,6 @@
 {
  "generated": "2026-12-03",
- "source": "Kaggle v8 (best-val-round selection, FedLC 0.25)",
+ "source": "Kaggle v8 (final model) + v10 (baselines over 3 seeds, DP FedAvg, budget sweep)",
  "main": {
   "name": "best_s42",
   "mode": "fedkd+fedlc+dp",
@@ -401,6 +401,15 @@
    "epsilon": 8.95
   },
   {
+   "name": "FedAvg + DP, same budget",
+   "mode": "fedavg+dp",
+   "accuracy": 0.795,
+   "macro_f1": 0.472,
+   "qwk": 0.839,
+   "referable_accuracy": 0.916,
+   "epsilon": 8.95
+  },
+  {
    "name": "FedKD, no DP",
    "mode": "fedkd+fedlc",
    "accuracy": 0.795,
@@ -410,21 +419,21 @@
    "epsilon": null
   },
   {
-   "name": "FedAvg (shares weights)",
+   "name": "FedAvg (shares weights, 3 seeds)",
    "mode": "fedavg",
-   "accuracy": 0.833,
-   "macro_f1": null,
+   "accuracy": 0.829,
+   "macro_f1": 0.603,
    "qwk": 0.883,
-   "referable_accuracy": 0.934,
+   "referable_accuracy": 0.93,
    "epsilon": null
   },
   {
-   "name": "Centralized (all data pooled)",
+   "name": "Centralized (all data pooled, 3 seeds)",
    "mode": "centralized",
-   "accuracy": 0.85,
-   "macro_f1": 0.692,
-   "qwk": 0.891,
-   "referable_accuracy": 0.938,
+   "accuracy": 0.861,
+   "macro_f1": 0.713,
+   "qwk": 0.922,
+   "referable_accuracy": 0.939,
    "epsilon": null
   }
  ],
@@ -437,9 +446,35 @@
   "delta": 1e-05
  },
  "gia": {
-  "ssim_max": 0.015,
+  "ssim_max": 0.016,
   "control_raw_ssim": 0.933,
   "control_dp_ssim": 0.004,
   "threshold": 0.3
- }
+ },
+ "budget_sweep": [
+  {
+   "epsilon": 1.55,
+   "accuracy": 0.797,
+   "macro_f1": 0.451,
+   "qwk": 0.851
+  },
+  {
+   "epsilon": 3.88,
+   "accuracy": 0.81,
+   "macro_f1": 0.512,
+   "qwk": 0.861
+  },
+  {
+   "epsilon": 5.99,
+   "accuracy": 0.805,
+   "macro_f1": 0.495,
+   "qwk": 0.876
+  },
+  {
+   "epsilon": 8.95,
+   "accuracy": 0.801,
+   "macro_f1": 0.493,
+   "qwk": 0.864
+  }
+ ]
 }

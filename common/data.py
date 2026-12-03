@@ -18,31 +18,13 @@ import torch
 from torch.utils.data import Dataset
 from torchvision.transforms import v2 as T
 
-IMAGENET_MEAN = (0.485, 0.456, 0.406)
-IMAGENET_STD = (0.229, 0.224, 0.225)
+from common.preprocess import IMAGENET_MEAN, IMAGENET_STD  # noqa: E402
 # APTOS 2019 global class distribution (counts) — used for synthetic data only
 APTOS_COUNTS = [1805, 370, 999, 193, 295]
 
 
 # ---------------------------------------------------------------- preprocessing
-def _crop_circle(img: np.ndarray, tol: int = 7) -> np.ndarray:
-    gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
-    mask = gray > tol
-    if not mask.any():
-        return img
-    rows, cols = np.where(mask.any(1))[0], np.where(mask.any(0))[0]
-    return img[rows[0]: rows[-1] + 1, cols[0]: cols[-1] + 1]
-
-
-def ben_graham(img: np.ndarray, size: int) -> np.ndarray:
-    """Ben Graham (Kaggle DR 2015) local-average colour subtraction."""
-    img = _crop_circle(img)
-    img = cv2.resize(img, (size, size), interpolation=cv2.INTER_AREA)
-    img = cv2.addWeighted(img, 4, cv2.GaussianBlur(img, (0, 0), size / 30), -4, 128)
-    mask = np.zeros((size, size), np.uint8)
-    cv2.circle(mask, (size // 2, size // 2), int(size * 0.47), 1, -1)
-    img = img * mask[..., None] + 128 * (1 - mask[..., None])
-    return img.astype(np.uint8)
+from common.preprocess import _crop_circle, ben_graham  # noqa: E402,F401  (re-exported)
 
 
 def _load_one(args):
