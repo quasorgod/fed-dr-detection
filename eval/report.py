@@ -151,6 +151,17 @@ def build_report(run_dirs, out_path, eps_max=10.0, T=20):
         lines.append(f"| {os.path.basename(r['_dir'])} | {r['mode']} | {g['accuracy']:.3f} | "
                      f"{g['macro_f1']:.3f} | {g['qwk']:.3f} | {g['referable_accuracy']:.3f} | {e} | "
                      f"{'-' if up is None else f'{up / KB:.1f} KB'} |")
+    ph = [r for r in runs if r.get("posthoc")]
+    if ph:
+        lines += ["", "## With post-hoc logit adjustment (tau tuned on val, applied once to test)", "",
+                  "| Run | tau | Acc | Macro-F1 | QWK | Referable acc | Mild rec | Severe rec |",
+                  "|---|---|---|---|---|---|---|---|"]
+        for r in ph:
+            g = r["posthoc"]["test"]
+            pc = g["per_class"]
+            lines.append(f"| {os.path.basename(r['_dir'])} | {r['posthoc']['tau']} | {g['accuracy']:.3f} | "
+                         f"{g['macro_f1']:.3f} | {g['qwk']:.3f} | {g['referable_accuracy']:.3f} | "
+                         f"{pc['Mild']['recall']:.2f} | {pc['Severe']['recall']:.2f} |")
     text = "\n".join(lines) + "\n"
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
     open(out_path, "w").write(text)

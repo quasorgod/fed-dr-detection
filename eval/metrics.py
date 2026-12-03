@@ -51,3 +51,45 @@ def evaluate(model, node_loaders: dict, device, num_classes: int = 5) -> dict:
         P.append(p)
     out["global"] = compute_metrics(np.concatenate(Y), np.concatenate(P), num_classes)
     return out
+
+
+@torch.no_grad()
+def predict_logits(model, loader, device, amp: bool = True):
+    from common.utils import autocast
+    model.eval()
+    ys, zs = [], []
+    for x, y in loader:
+        with autocast(device, amp):
+            zs.append(model(x.to(device)).float().cpu())
+        ys.append(y)
+    return torch.cat(ys).numpy(), torch.cat(zs)
+
+
+def _pooled_logits(model, loaders: dict, device):
+    Y, Z = [], []
+    for loader in loaders.values():
+        y, z = predict_logits(model, loader, device)
+        Y.append(y)
+        Z.append(z)
+    return np.concatenate(Y), torch.cat(Z)
+
+
+def posthoc_logit_adjust(model, val_loaders: dict, test_loaders: dict, device, prior,
+                         taus=(0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0)) -> dict:
+    """Post-hoc logit adjustment (Menon et al. 2021): z_c - tau*log(prior_c).
+    tau is chosen on the VALIDATION split (max macro-F1, QWK as tie-break) and then
+    applied once to TEST. Pure post-processing of the trained model's outputs:
+    no extra privacy cost, no retraining."""
+    prior = torch.tensor(np.asarray(prior, dtype=np.float64) / np.sum(prior), dtype=torch.float32)
+    logp = torch.log(prior.clamp_min(1e-6))
+    yv, zv = _pooled_logits(model, val_loaders, device)
+    best = None
+    for t in taus:
+        m = compute_metrics(yv, (zv - t * logp).argmax(1).numpy())
+        key = (round(m["macro_f1"], 4), round(m["qwk"], 4))
+        if best is None or key > best[0]:
+            best = (key, t, m)
+    _, tau, val_m = best
+    yt, zt = _pooled_logits(model, test_loaders, device)
+    test_m = compute_metrics(yt, (zt - tau * logp).argmax(1).numpy())
+    return {"tau": float(tau), "prior": prior.tolist(), "val": val_m, "test": test_m}

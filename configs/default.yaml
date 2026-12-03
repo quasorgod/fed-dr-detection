@@ -96,6 +96,9 @@ pretrain:                # [CHANGED] public EyePACS pretraining (no privacy cost
   max_images: null       # cap for quick tests
   out: checkpoints/eyepacs_pretrained.pt
 
+eval:
+  posthoc: true          # [CHANGED] post-hoc logit adjustment, tau tuned on val (no privacy cost)
+
 baselines:               # FR6
   centralized_epochs: 15
   fedavg_rounds: 20

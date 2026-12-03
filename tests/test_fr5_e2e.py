@@ -61,3 +61,22 @@ def test_val_table_and_centralized_val_metrics(cfg):
     s = run_centralized(exp)
     assert s["val_metrics"] is not None
     assert "| c |" in val_table([exp.run_dir])
+
+
+def test_posthoc_logit_adjust_tuned_on_val(cfg):
+    s = FLOrchestrator(Experiment(_with(cfg, **{"train.rounds": 1, "eval.posthoc": True}), "ph")).run()
+    ph = s["posthoc"]
+    assert ph is not None and ph["tau"] in (0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
+    assert set(ph) >= {"val", "test", "prior"} and ph["test"]["n"] == s["metrics"]["global"]["n"]
+
+
+def test_logit_adjust_boosts_rare_class():
+    import numpy as np
+    import torch
+    from eval.metrics import compute_metrics
+    prior = torch.tensor([0.7, 0.05, 0.15, 0.05, 0.05])
+    z = torch.zeros(10, 5); z[:, 0] = 1.0; z[:5, 1] = 0.5          # rare class slightly under majority
+    y = np.array([1] * 5 + [0] * 5)
+    raw = compute_metrics(y, z.argmax(1).numpy())
+    adj = compute_metrics(y, (z - 1.0 * torch.log(prior)).argmax(1).numpy())
+    assert adj["per_class"]["Mild"]["recall"] > raw["per_class"]["Mild"]["recall"]

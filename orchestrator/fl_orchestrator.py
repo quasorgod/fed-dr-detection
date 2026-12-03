@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import time
 
+import numpy as np
 import torch
 
 from common.model import count_params
@@ -102,6 +103,12 @@ class FLOrchestrator:
         metrics = evaluate(self.server.model, self.test_loaders, exp.device, cfg.data.num_classes)
         val_metrics = evaluate(self.server.model, self.monitor_loaders, exp.device,
                                cfg.data.num_classes) if self.monitor_split == "val" else None
+        posthoc = None
+        if cfg.get("eval", {}).get("posthoc", False) and self.monitor_split == "val":
+            from eval.metrics import posthoc_logit_adjust
+            prior = np.sum([n.class_counts for n in self.nodes], axis=0)
+            posthoc = posthoc_logit_adjust(self.server.model, self.monitor_loaders,
+                                           self.test_loaders, exp.device, prior)
         summary = {
             "mode": "fedkd" + ("+fedlc" if cfg.fedlc.enabled else "") + ("+dp" if dp else ""),
             "stop_reason": stop_reason,
@@ -121,6 +128,7 @@ class FLOrchestrator:
             "public_overlap_removed": exp.public_overlap_removed,
             "metrics": metrics,          # TEST split, evaluated once
             "val_metrics": val_metrics,
+            "posthoc": posthoc,
         }
         save_json(summary, os.path.join(exp.run_dir, "final_metrics.json"))
         plot_rounds(self.logger.rows, os.path.join(exp.run_dir, "curves.png"))
