@@ -134,6 +134,26 @@ Findings:
   selection; test untouched) instead of the last round, which should remove the bad-snapshot
   variance. Then re-run 3 seeds.
 
+## Final: best-val-round selection + FedLC τ = 0.25, 3 seeds (Kaggle v8)
+
+The global model kept is the round with the best **val** QWK (the test set is evaluated
+once, on that model). The pretrained EyePACS checkpoint was regenerated in the same run
+(holdout acc 0.814, QWK 0.716).
+
+| Run | Acc | Macro-F1 | QWK | Referable acc | ε | Selected round |
+|---|---|---|---|---|---|---|
+| seed 42 | 0.801 | 0.493 | 0.864 | 0.908 | 8.95 | 4 |
+| seed 1 | 0.831 | 0.557 | 0.903 | 0.915 | 8.95 | 5 |
+| seed 2 | 0.779 | 0.447 | 0.819 | 0.918 | 5.63 | 5 |
+| **mean ± std** | **0.804 ± 0.021** | **0.499 ± 0.045** | **0.862 ± 0.034** | **0.914 ± 0.004** | ≤ 10 | |
+| no-DP, seed 42 | 0.795 | 0.581 | 0.835 | 0.904 | ∞ | |
+
+- Best-round selection fixed the instability: accuracy std 0.074 → 0.021, mean 0.719 → 0.804.
+- The DP model matches the no-DP federated model on accuracy and referable accuracy; DP
+  costs macro-F1 (rare classes).
+- Remaining weakness: Mild recall 0.04–0.18 and Severe recall 0 under DP. Referable DR
+  (grade ≥ 2) is still caught at 91%.
+
 ## Unchanged from the report
 
 MobileViT-S (timm, ImageNet-pretrained); APTOS 2019; 3 nodes with Dirichlet(α = 0.5)
