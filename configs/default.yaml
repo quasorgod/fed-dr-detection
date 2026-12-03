@@ -79,6 +79,7 @@ fedkd:                   # FR3
   distill_batch_size: 32
   aggregate_space: probs        # [CHANGED] probs (FedDF-style) | logits (report: z̄=Σ(n_k/n)z_k)
   node_weighting: class_counts  # [CHANGED] per-class votes weighted by n_kc | samples (report)
+  balance_beta: 0.0             # NEW: class-balanced distillation weight (0 = off)
   public_trains_all: true       # [CHANGED] steps on PUBLIC data (server distil, node digest)
                                 #   update the whole network; private-data DP steps don't
 

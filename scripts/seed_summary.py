@@ -14,3 +14,9 @@ print("SEEDS eps", [round(max((R[r].get("final_epsilon_per_node") or {"-": 0}).v
       "| selected rounds", [R[r].get("selected_round") for r in runs])
 print("SEEDS mild/severe recall", {r: (round(G[r]["per_class"]["Mild"]["recall"], 2),
                                        round(G[r]["per_class"]["Severe"]["recall"], 2)) for r in runs})
+V = {r: R[r].get("val_metrics") or {} for r in runs}
+if all("global" in V[r] for r in runs):
+    for m in ("accuracy", "macro_f1", "qwk"):
+        v = [V[r]["global"][m] for r in runs]
+        print(f"SEEDS VAL {m:16s} {np.mean(v):.3f} +- {np.std(v):.3f}")
+    print("SEEDS VAL severe recall", [round(V[r]["global"]["per_class"]["Severe"]["recall"], 2) for r in runs])

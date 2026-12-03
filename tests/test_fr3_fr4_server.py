@@ -50,3 +50,11 @@ def test_class_aware_probability_aggregation_no_veto():
     assert z.argmax(1).item() == 1                                     # Mild survives
     assert torch.allclose(fedkd_aggregate([uA, uB], "logits", "samples"),
                           0.25 * zA + 0.75 * zB)                       # default unchanged
+
+
+def test_balance_weights_upweight_rare_class():
+    from server.fedkd import balance_weights
+    z = torch.tensor([[5.0, 0, 0], [0, 0, 5.0]])
+    w = balance_weights(z, torch.tensor([0.8, 0.15, 0.05]), 1.0)
+    assert w[1] > w[0] and abs(w.mean().item() - 1) < 1e-5
+    assert FedKDLoss(3.0)(z, z, w).abs() < 1e-6

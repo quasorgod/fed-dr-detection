@@ -28,10 +28,22 @@ class FedKDLoss(nn.Module):
         super().__init__()
         self.T = temperature
 
-    def forward(self, student_logits, teacher_logits):
+    def forward(self, student_logits, teacher_logits, weights=None):
         T = self.T
-        return F.kl_div(F.log_softmax(student_logits / T, 1),
-                        F.softmax(teacher_logits / T, 1), reduction="batchmean") * T * T
+        kl = F.kl_div(F.log_softmax(student_logits / T, 1),
+                      F.softmax(teacher_logits / T, 1), reduction="none").sum(1)
+        if weights is not None:
+            kl = kl * weights
+        return kl.mean() * T * T
+
+
+def balance_weights(targets: torch.Tensor, prior: torch.Tensor, beta: float) -> torch.Tensor:
+    """Class-balanced distillation: public image i gets weight sum_c p_i(c)/prior_c^beta
+    (p_i = teacher probs), normalised to mean 1. Rare grades (Severe, Mild) pull harder on
+    the student. Public data only -> no privacy cost."""
+    p = F.softmax(targets.float(), 1)
+    w = (p * prior.to(p).pow(-beta)).sum(1)
+    return w / w.mean()
 
 
 def fedkd_aggregate(updates: list[LogitUpdate], space: str = "logits", weighting: str = "samples",
@@ -81,6 +93,7 @@ class FedKDServer:
         self.kd_loss = FedKDLoss(cfg.fedkd.temperature)
         self.round = 0
         self.last = {}
+        self.sample_w = None
 
     def broadcast(self, epsilon_spent: float = 0.0) -> GlobalModelUpdate:
         sd = {k: v.detach().clone() for k, v in self.model.state_dict().items()}
@@ -98,6 +111,11 @@ class FedKDServer:
             info["prior"] = prior.tolist()
         else:
             z = z_bar
+        self.sample_w = None
+        beta = fk.get("balance_beta", 0.0)
+        if beta:
+            prior_b = class_prior(updates, z_bar, "class_counts", self.cfg.data.num_classes)
+            self.sample_w = balance_weights(z, prior_b, beta)
         info["teacher_class_dist"] = np.bincount(
             z.argmax(1).numpy(), minlength=self.cfg.data.num_classes).tolist()
         self.last = info
@@ -119,13 +137,15 @@ class FedKDServer:
                             num_workers=self.cfg.data.num_workers,
                             pin_memory=self.device.type == "cuda")
         targets = targets.to(self.device)
+        sw = self.sample_w.to(self.device) if self.sample_w is not None else None
         losses = []
         for _ in range(cfg.distill_epochs):
             for x, idx in loader:
                 x = x.to(self.device, non_blocking=True)
                 with autocast(self.device, amp):
                     out = self.model(x)
-                loss = self.kd_loss(out.float(), targets[idx.to(self.device)])
+                i = idx.to(self.device)
+                loss = self.kd_loss(out.float(), targets[i], None if sw is None else sw[i])
                 opt.zero_grad(set_to_none=True)
                 scaler.scale(loss).backward()
                 scaler.step(opt)
