@@ -9,3 +9,4 @@ results/*
 !results/.gitkeep
 *.zip
 .ipynb_checkpoints/
+app_data/

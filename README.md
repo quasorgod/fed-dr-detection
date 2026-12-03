@@ -76,3 +76,19 @@ measured evidence. `configs/report_original.yaml` reproduces the report exactly.
   1000 × 5 × fp32 = 20,000 B per node per round.
 - **Payload** is measured as the raw bytes of every field in the message, using the same rule for
   FedKD and FedAvg.
+
+## Hospital app (RetinaNode)
+
+A small web app that runs on a hospital PC. Photos and records never leave that computer.
+
+```bash
+pip install -r requirements.txt -r requirements-app.txt
+FEDDR_CHECKPOINT=checkpoints/global_final.pt FEDDR_HOSPITAL="Hospital 1" python -m app.server
+# open http://127.0.0.1:8000
+```
+
+- **Screen a patient**: upload one or more fundus photos. You get the DR grade (0–4), refer / don't refer, a Grad-CAM heatmap, and image-quality checks.
+- **Screenings**: a local worklist (SQLite in `app_data/`) with a referral filter and printable reports.
+- **Federated training / Privacy**: this node's training stats, rounds, comparison with baselines, payload size and the gradient-inversion test. These pages read `app/data/federation.json`, built by `python -m app.build_dashboard --main results/<run> ...`.
+
+With no checkpoint the app runs in demo mode with untrained weights, and it says so in the sidebar.

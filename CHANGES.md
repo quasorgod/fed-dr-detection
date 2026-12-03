@@ -154,6 +154,21 @@ once, on that model). The pretrained EyePACS checkpoint was regenerated in the s
 - Remaining weakness: Mild recall 0.04–0.18 and Severe recall 0 under DP. Referable DR
   (grade ≥ 2) is still caught at 91%.
 
+## Tried and rejected: class-balanced distillation (Kaggle v9)
+
+The server's distillation loss weights each public image by Σ_c p(c)/prior_c^β, so rare grades
+count more (`fedkd.balance_beta`, public data only, no privacy cost). 3 seeds each:
+
+| β | Test acc | Macro-F1 | QWK | Referable acc | Val macro-F1 | Severe recall (test) |
+|---|---|---|---|---|---|---|
+| 0 (final, v8) | 0.804 ± 0.021 | 0.499 ± 0.045 | 0.862 ± 0.034 | 0.914 ± 0.004 | – | 0, 0, 0 |
+| 0.5 | 0.796 ± 0.008 | 0.473 ± 0.024 | 0.866 ± 0.025 | 0.912 ± 0.005 | 0.484 ± 0.032 | 0, 0, 0 |
+| 1.0 | 0.798 ± 0.014 | 0.492 ± 0.031 | 0.860 ± 0.037 | 0.915 ± 0.001 | 0.487 ± 0.027 | 0, 0, 0 |
+
+No gain and Severe recall stays 0, so `balance_beta` stays 0 (code kept, off by default). Under DP
+the rare grades are lost in the local training noise, before the server ever sees them; a
+server-side reweighting can't recover a signal the nodes never sent. The final results are v8.
+
 ## Unchanged from the report
 
 MobileViT-S (timm, ImageNet-pretrained); APTOS 2019; 3 nodes with Dirichlet(α = 0.5)
