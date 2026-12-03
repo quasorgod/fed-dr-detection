@@ -80,3 +80,13 @@ def test_logit_adjust_boosts_rare_class():
     raw = compute_metrics(y, z.argmax(1).numpy())
     adj = compute_metrics(y, (z - 1.0 * torch.log(prior)).argmax(1).numpy())
     assert adj["per_class"]["Mild"]["recall"] > raw["per_class"]["Mild"]["recall"]
+
+
+def test_select_best_round_on_val(cfg):
+    import torch
+    o = FLOrchestrator(Experiment(_with(cfg, **{"train.rounds": 3, "train.select_best": "qwk"}), "sel"))
+    s = o.run()
+    assert 1 <= s["selected_round"] <= 3 and s["selected_by"] == "qwk"
+    import os
+    final = torch.load(os.path.join(o.exp.ckpt_dir, "global_final.pt"))
+    assert all(torch.equal(v, final[k]) for k, v in o.server.model.state_dict().items())

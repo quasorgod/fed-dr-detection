@@ -44,6 +44,7 @@ class FLOrchestrator:
         dp = cfg.dp.enabled
         T = cfg.train.rounds
         stop_reason, best, since_best = "completed_T_rounds", -1.0, 0
+        best_sel = None  # (score, round, state_dict) of the best round on VAL
         print(f"[FL] {len(self.nodes)} nodes | {count_params(self.server.model) / 1e6:.2f}M params "
               f"| DP={dp} | FedLC={cfg.fedlc.enabled} | T={T}", flush=True)
         t_start = time.time()
@@ -87,6 +88,12 @@ class FLOrchestrator:
                 "peak_vram_gb": peak_vram_gb(exp.device),
             }
             self.logger.log(row)
+            sel = cfg.train.get("select_best")
+            if sel and self.monitor_split == "val":
+                score = (g[sel], g["macro_f1"])
+                if best_sel is None or score > best_sel[0]:
+                    best_sel = (score, t + 1, {k: v.detach().clone() for k, v in
+                                               self.server.model.state_dict().items()})
             if cfg.output.save_every_round:
                 torch.save(self.server.model.state_dict(),
                            os.path.join(exp.ckpt_dir, f"round_{t + 1}.pt"))
@@ -99,6 +106,11 @@ class FLOrchestrator:
                         stop_reason = f"converged_round_{t + 1}"
                         break
 
+        torch.save(self.server.model.state_dict(), os.path.join(exp.ckpt_dir, "global_last.pt"))
+        selected_round = len(self.logger.rows)
+        if best_sel is not None:  # model selection on val; test is still evaluated once
+            self.server.model.load_state_dict(best_sel[2])
+            selected_round = best_sel[1]
         torch.save(self.server.model.state_dict(), os.path.join(exp.ckpt_dir, "global_final.pt"))
         metrics = evaluate(self.server.model, self.test_loaders, exp.device, cfg.data.num_classes)
         val_metrics = evaluate(self.server.model, self.monitor_loaders, exp.device,
@@ -113,6 +125,8 @@ class FLOrchestrator:
             "mode": "fedkd" + ("+fedlc" if cfg.fedlc.enabled else "") + ("+dp" if dp else ""),
             "stop_reason": stop_reason,
             "rounds_completed": len(self.logger.rows),
+            "selected_round": selected_round,
+            "selected_by": cfg.train.get("select_best") if best_sel is not None else "last_round",
             "final_epsilon_per_node": {n.node_id: n.epsilon() for n in self.nodes} if dp else None,
             "delta": cfg.dp.delta if dp else None,
             "uplink_bytes_per_node_per_round": self.logger.rows[-1]["uplink_bytes_per_node"]

@@ -106,7 +106,8 @@ def build_report(run_dirs, out_path, eps_max=10.0, T=20):
     elif main:
         add("TC-FR-4.1", "FR4", "Not run", "needs a run with --set fedlc.enabled=false")
     if main:
-        add("TC-FR-5.1", "FR5", "Pass", f"{main['rounds_completed']} rounds end-to-end, stop: {main['stop_reason']}")
+        add("TC-FR-5.1", "FR5", "Pass", f"{main['rounds_completed']} rounds end-to-end, stop: {main['stop_reason']}"
+            f"; model from round {main.get('selected_round', '-')} ({main.get('selected_by', 'last_round')})")
         g = main["metrics"]["global"]
         add("TC-FR-6.1", "FR6", "Pass" if (central and fedavg) else "Partial",
             "per-class metrics + confusion matrix saved" + ("" if central and fedavg else "; baselines missing"))

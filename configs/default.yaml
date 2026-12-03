@@ -53,6 +53,7 @@ train:                   # FR2 / Section 4.5
   lr: 3.0e-4
   weight_decay: 0.01
   augment: true
+  select_best: qwk       # [CHANGED] keep the global model from the best round on VAL (null = last round)
   convergence_patience: null   # stop early if global macro-F1 doesn't improve for N rounds
   local_init: global     # global (report): load global weights | digest: keep local model and
                          #   distil the global one on public data (tested: slightly worse)
@@ -82,8 +83,8 @@ fedkd:                   # FR3
                                 #   update the whole network; private-data DP steps don't
 
 fedlc:                   # FR4
-  enabled: false         # [CHANGED] off in main runs: class-aware voting already rebalances (sweep 1)
-  tau: 0.5                    # [CHANGED] report 1.0 over-corrects toward rare classes
+  enabled: true          # [CHANGED] light FedLC on top of class-aware voting (v5: macro-F1 +0.04)
+  tau: 0.25                    # [CHANGED] report 1.0 over-corrects toward rare classes
   prior_source: class_counts  # [CHANGED] label counts, as in Zhang et al. 2022 (5 ints/node)
 
 pretrain:                # [CHANGED] public EyePACS pretraining (no privacy cost)
