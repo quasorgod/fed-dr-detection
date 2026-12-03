@@ -50,9 +50,14 @@ def build_report(run_dirs, out_path, eps_max=10.0, T=20):
     gia = next((load_json(os.path.join(d, "gia", "gia_results.json")) for d in run_dirs
                 if os.path.exists(os.path.join(d, "gia", "gia_results.json"))), None)
     fl = [r for r in runs if r["mode"].startswith("fedkd")]
-    main = next((r for r in fl if "fedlc" in r["mode"] and "dp" in r["mode"]
+    # main system = the first DP federated run in the order given on the command line
+    main = next((r for r in fl if r["mode"].endswith("+dp")
                  and len(r.get("heterogeneity", {})) == 3), fl[0] if fl else None)
-    nolc = next((r for r in fl if "fedlc" not in r["mode"]), None)
+    # FedLC ablation: a run that differs from main only in FedLC being on/off
+    other = [r for r in fl if r is not main and r["mode"].endswith("+dp")
+             and "report_original" not in r["_dir"]]
+    nolc = next((r for r in other if ("fedlc" in r["mode"]) != ("fedlc" in (main or {}).get("mode", ""))),
+                None)
     four = next((r for r in fl if len(r.get("heterogeneity", {})) == 4), None)
     central = next((r for r in runs if r["mode"] == "centralized"), None)
     fedavg = next((r for r in runs if r["mode"].startswith("fedavg")), None)
@@ -94,7 +99,8 @@ def build_report(run_dirs, out_path, eps_max=10.0, T=20):
         add("TC-FR-3.2", "FR3", v, f"{up / KB:.1f} KB vs FedAvg {fa / KB / KB:.1f} MB → {red:.2f}% reduction")
         add("TC-NFR-2.1", "NFR2", v, f"measured {up} B/node/round; reduction {red:.2f}%")
     if main and nolc:
-        a, b = _minority_recall(main), _minority_recall(nolc)
+        lc, no = (main, nolc) if "fedlc" in main["mode"] else (nolc, main)
+        a, b = _minority_recall(lc), _minority_recall(no)
         add("TC-FR-4.1", "FR4", "Pass" if a > b else "Fail",
             f"mean Mild+Severe recall: FedLC {a:.3f} vs no FedLC {b:.3f}")
     elif main:
@@ -105,6 +111,7 @@ def build_report(run_dirs, out_path, eps_max=10.0, T=20):
         add("TC-FR-6.1", "FR6", "Pass" if (central and fedavg) else "Partial",
             "per-class metrics + confusion matrix saved" + ("" if central and fedavg else "; baselines missing"))
         ok = g["accuracy"] >= .90 and g["macro_f1"] >= .80 and not g["zero_recall_classes"]
+        # (report target; referable accuracy & QWK are reported alongside)
         add("TC-NFR-3.1", "NFR3", "Pass" if ok else "Fail",
             f"acc {g['accuracy']:.3f}, macro-F1 {g['macro_f1']:.3f}, QWK {g['qwk']:.3f}, "
             f"zero-recall: {g['zero_recall_classes'] or 'none'}")

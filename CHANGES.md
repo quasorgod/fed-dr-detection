@@ -65,6 +65,52 @@ Findings:
 | D2 | **Separate DP learning rate** (`dp.lr`, swept over 1e-3 to 1e-2) | Noisy DP-SGD steps need a larger step size than clean fine-tuning. |
 | D3 | Copies that mix APTOS into EyePACS ("2015 & 2019" sets) are deliberately **not** used. | They would put APTOS images (possibly our test images) into pretraining. |
 
+## Validation sweep 2 (6 rounds, val split)
+
+| Run | Val acc | Val QWK | Val referable |
+|---|---|---|---|
+| Centralized, EyePACS start | 0.855 | 0.922 | 0.932 |
+| **FL + DP, EyePACS start, head, dp.lr 1e-2** | **0.806** | **0.877** | 0.906 |
+| FL + DP, EyePACS start, final conv + head, lr 3e-3 / 1e-3 | 0.789 / 0.792 | 0.851 / 0.843 | 0.906 / 0.895 |
+| FL + DP, EyePACS start, last stage, lr 1e-3 | 0.792 | 0.823 | 0.897 |
+| FL no DP, EyePACS start | 0.792 | 0.865 | 0.903 |
+| FL + DP, ImageNet start, head, lr 1e-2 | 0.536 | 0.391 | 0.684 |
+
+EyePACS pretraining (8 epochs, 33.4k train / 1.7k holdout): holdout acc 0.809, QWK 0.698.
+Before seeing any APTOS data, it already reaches APTOS val acc 0.695, QWK 0.83.
+**Pretraining is the single biggest gain under DP (val acc 0.54 → 0.81).**
+
+## FINAL RESULTS (Kaggle version 4, 2× T4, 73 min, seed 42) — pooled held-out TEST split
+
+Final config (= `configs/default.yaml`): EyePACS-pretrained MobileViT-S, frozen BN; DP-SGD on
+the classifier head only, lr 1e-2, expected batch 64, C = 1, σ(t) = 2.0·e^(−0.07t) floored at
+1.5, E = 1 local epoch, T = 20 rounds, δ = 1e-5; nodes reload the global model each round;
+class-aware probability-space ensemble; FedLC off; public batch of 1,000 unlabeled APTOS test
+images; server distillation 5 epochs at lr 3e-4.
+
+| Model | Acc | Macro-F1 | QWK | Referable acc | ε | Uplink / node / round |
+|---|---|---|---|---|---|---|
+| Centralized, no privacy (ceiling) | 0.850 | 0.692 | 0.891 | 0.938 | ∞ | – |
+| FedAvg, no privacy (shares weights) | 0.833 | 0.630 | 0.883 | 0.934 | ∞ | 18.9 MB |
+| FedKD, no DP | 0.818 | 0.621 | 0.860 | 0.917 | ∞ | 18.0 KB |
+| **FedKD + DP (ours)** | **0.793** | **0.455** | **0.857** | **0.904** | **8.95** | **18.0 KB** |
+| Original report design (ImageNet, B = 16, σ₀ = 1.5, logit average + FedLC τ = 1) | 0.165 | 0.095 | −0.088 | 0.431 | 9.57 (stopped at round 11) | 19.5 KB |
+
+- **Privacy:** ε = 8.95 after all 20 rounds (δ = 1e-5, worst node); NFR1 met.
+- **Communication:** 99.90% less uplink than FedAvg.
+- **Leakage check, EyePACS vs APTOS:** 0 of 3,662 APTOS images within 10 bits of any EyePACS
+  image; the closest pair is 35 bits apart.
+- **Gradient inversion (2 targets, 1000 iterations):** SSIM ≤ 0.015 in every scenario. The
+  positive control (small CNN) reaches SSIM 0.933 on raw gradients vs 0.004 under DP, so the
+  attack works and DP stops it. On MobileViT-S at 224 px the attack fails even on raw FedAvg
+  gradients (0.011), so the MobileViT numbers alone don't prove DP's effect; the control is the
+  evidence.
+- **Cost of privacy:** −2.5 pts acc vs FedKD without DP, −5.7 vs centralized; QWK −0.03.
+- **Known weakness:** under DP the model almost never predicts Mild or Severe (recall ≈ 0), so
+  macro-F1 is low. These are the rarest classes and the noisy head learns the majority structure
+  first. Next steps: class-balanced local loss or a mild FedLC (τ ≈ 0.25) on top of class-aware
+  voting; multiple seeds.
+
 ## Unchanged from the report
 
 MobileViT-S (timm, ImageNet-pretrained); APTOS 2019; 3 nodes with Dirichlet(α = 0.5)

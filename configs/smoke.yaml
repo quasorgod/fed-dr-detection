@@ -12,6 +12,7 @@ data:
 model:
   name: mobilevit_xxs
   pretrained: false
+  init_checkpoint: null
 train:
   rounds: 2
   local_epochs: 1
